@@ -3,9 +3,12 @@
  * 而不是等到第一次请求才发现。
  */
 import { loadEnvFile } from './env.ts';
+import { loadStoredCredentials } from './setup/credentials.ts';
 
 export type TotalMode = 'active' | 'lifetime';
-export type AuthMode = 'token' | 'password';
+/** 凭据来源：环境变量/.env、本地设置页存的文件、或完全没有 */
+export type AuthSource = 'env' | 'file' | 'none';
+export type AuthMode = 'token' | 'password' | 'none';
 
 export interface AuthConfig {
   /** 实际生效的认证方式 */
@@ -20,6 +23,8 @@ export interface AuthConfig {
 
 export interface Config {
   auth: AuthConfig;
+  /** 凭据来源：.env、本地设置页存的凭据、或没有 */
+  authSource: AuthSource;
   server: { host: string; port: number; apiToken?: string };
   cacheTtlMs: number;
   /** 目标学年，如 2026-2027；空则自动推断 */
@@ -65,24 +70,35 @@ function bool(name: string, fallback: boolean): boolean {
 export function loadConfig(options: { envPath?: string; requireAuth?: boolean } = {}): Config {
   loadEnvFile(options.envPath === undefined ? {} : { path: options.envPath });
 
-  const username = str('YOUTH_USERNAME');
-  const password = str('YOUTH_PASSWORD');
+  const envUsername = str('YOUTH_USERNAME');
+  const envPassword = str('YOUTH_PASSWORD');
   const token = str('YOUTH_TOKEN');
   const casCookie = str('YOUTH_CAS_COOKIE');
   const requireAuth = options.requireAuth ?? true;
 
+  // .env 没填就退回本机设置页存下的凭据
+  const stored =
+    envUsername && envPassword ? undefined : loadStoredCredentials();
+  const username = envUsername ?? stored?.username;
+  const password = envPassword ?? stored?.password;
+  const authSource: AuthSource = token
+    ? 'env'
+    : envUsername && envPassword
+      ? 'env'
+      : stored
+        ? 'file'
+        : 'none';
+
   let mode: AuthMode;
   if (token) mode = 'token';
   else if (username && password) mode = 'password';
-  else if (!requireAuth) mode = 'token';
+  else if (!requireAuth) mode = 'none';
   else {
     throw new ConfigError(
       [
-        '缺少青春科大凭据。请在项目根目录的 .env 中填写下面任意一组：',
-        '  1) YOUTH_USERNAME / YOUTH_PASSWORD  —— 学工号 + 统一身份认证密码（推荐）',
-        '  2) YOUTH_TOKEN                     —— 浏览器里复制的 X-Access-Token',
-        '  3) YOUTH_CAS_COOKIE                —— 统一身份认证会话 Cookie',
-        '可从 .env.example 复制一份 .env 后填写。',
+        '缺少青春科大凭据。两种填法，任选其一：',
+        '  1) 直接运行 `npm run login`，在打开的网页里填学号密码（会存到 .secondclass/credentials.json）；',
+        '  2) 复制 .env.example 为 .env，填写 YOUTH_USERNAME / YOUTH_PASSWORD / YOUTH_TOKEN 任意一组。',
       ].join('\n'),
     );
   }
@@ -104,6 +120,7 @@ export function loadConfig(options: { envPath?: string; requireAuth?: boolean } 
     : 'info';
 
   return {
+    authSource,
     auth: {
       mode,
       ...(username === undefined ? {} : { username }),

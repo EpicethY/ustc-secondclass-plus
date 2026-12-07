@@ -18,12 +18,14 @@
   "scripts": {
     "dev": "node --watch src/cli.ts serve",
     "start": "node src/cli.ts serve",
+    "login": "node src/cli.ts login",
     "summary": "node src/cli.ts summary",
     "demo": "node src/cli.ts summary --demo",
     "probe": "node src/cli.ts probe",
     "build": "tsc -p tsconfig.json && npm run build:collector",
     "build:collector": "tsc -p tsconfig.collector.json && node scripts/collector-bundle.mjs",
     "smoke:collector": "node scripts/smoke-collector.mjs",
+    "smoke:setup": "node scripts/smoke-setup.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.collector.json --noEmit",
     "test": "node --test test/*.test.ts"
   },

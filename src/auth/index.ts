@@ -119,6 +119,13 @@ export class SessionManager {
   private async login(): Promise<Session> {
     const { auth } = this.config;
 
+    if (auth.mode === 'none') {
+      throw new LoginError(
+        '还没有配置青春科大凭据',
+        '运行 `npm run login` 在浏览器里填一次学号密码，或直接在 .env 里填写 YOUTH_USERNAME / YOUTH_PASSWORD。',
+      );
+    }
+
     if (auth.mode === 'token' && auth.token) {
       this.log?.info('使用 .env 中的 YOUTH_TOKEN');
       const session: Session = {

@@ -15,7 +15,7 @@
  * 若配置了 API_TOKEN，则 /api/* 需要 `Authorization: Bearer <token>`。
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { Config } from '../config.ts';
+import { loadConfig, type Config } from '../config.ts';
 import type { Logger } from '../logger.ts';
 import { CreditService } from '../service.ts';
 import {
@@ -25,9 +25,11 @@ import {
   type CreditSummary,
   type ModuleCode,
 } from '../model/credits.ts';
-import { LoginError } from '../auth/index.ts';
+import { LoginError, SessionManager } from '../auth/index.ts';
 import { YouthApiError } from '../youth/client.ts';
 import type { SummaryProvider } from '../demo.ts';
+import { saveStoredCredentials } from '../setup/credentials.ts';
+import { renderSetupPage } from '../setup/page.ts';
 
 export const VERSION = '0.1.0';
 
@@ -36,6 +38,30 @@ export interface ServerDeps {
   log: Logger;
   service?: SummaryProvider;
   corsOrigins?: string[];
+  /** 首次配置页的一次性令牌；不传则不启用配置页 */
+  setupToken?: string;
+  /** 配置成功后的回调（CLI 的 login 命令靠它退出） */
+  onConfigured?: (username: string) => void;
+}
+
+/** 是否来自本机（IPv4/IPv6 loopback）。 */
+export function isLoopback(req: IncomingMessage): boolean {
+  const addr = req.socket.remoteAddress ?? '';
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+/** 读取 JSON 请求体（限制 10 KB）。 */
+export async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+    size += buf.length;
+    if (size > 10 * 1024) throw new Error('请求体过大');
+    chunks.push(buf);
+  }
+  const text = Buffer.concat(chunks).toString('utf8').trim();
+  return text === '' ? {} : JSON.parse(text);
 }
 
 interface ApiErrorBody {
@@ -100,15 +126,25 @@ function mapError(error: unknown): { status: number; code: string; message: stri
 }
 
 export function createApiServer(deps: ServerDeps): Server {
-  const { config, log } = deps;
-  const service = deps.service ?? new CreditService({ config, log });
+  const log = deps.log;
+  let currentConfig = deps.config;
+  let currentService: SummaryProvider =
+    deps.service ?? new CreditService({ config: currentConfig, log });
+  const setupToken = deps.setupToken;
+  const onConfigured = deps.onConfigured;
   const cors = deps.corsOrigins?.join(', ') ?? '*';
 
+  const setupUrlFor = (req: IncomingMessage): string | undefined => {
+    if (!setupToken) return undefined;
+    const host = req.headers.host ?? '127.0.0.1';
+    return `http://${host}/setup?t=${setupToken}`;
+  };
+
   const authorized = (req: IncomingMessage): boolean => {
-    if (!config.server.apiToken) return true;
+    if (!currentConfig.server.apiToken) return true;
     const header = req.headers.authorization ?? '';
     const m = /^Bearer\s+(.+)$/i.exec(header);
-    return m?.[1]?.trim() === config.server.apiToken;
+    return m?.[1]?.trim() === currentConfig.server.apiToken;
   };
 
   return createServer(async (req, res) => {
@@ -132,7 +168,124 @@ export function createApiServer(deps: ServerDeps): Server {
       log.info(`${method} ${path} → ${status} (${Date.now() - started}ms)`);
 
     try {
-      if (path === '/health' || path === '/') {
+      // ---- 首次配置页（只允许本机访问，且需要一次性令牌）----
+      if (path === '/setup') {
+        if (!setupToken) {
+          sendText(res, 404, '配置页未启用', cors);
+          finish(404);
+          return;
+        }
+        if (url.searchParams.get('t') !== setupToken) {
+          sendText(res, 403, '配置链接无效，请从终端里打开打印出的地址', cors);
+          finish(403);
+          return;
+        }
+        if (!isLoopback(req)) {
+          sendText(res, 403, '配置页仅允许本机访问', cors);
+          finish(403);
+          return;
+        }
+        const page = renderSetupPage({ token: setupToken, ...(currentConfig.auth.username ? { currentUser: currentConfig.auth.username } : {}) });
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(page);
+        finish(200);
+        return;
+      }
+
+      if (path === '/api/setup/status') {
+        sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            configured: currentConfig.auth.mode !== 'none',
+            authSource: currentConfig.authSource,
+            ...(currentConfig.auth.username ? { username: currentConfig.auth.username } : {}),
+            setupUrl: setupUrlFor(req),
+          },
+          cors,
+        );
+        finish(200);
+        return;
+      }
+
+      if (path === '/api/setup/login' && method === 'POST') {
+        if (!setupToken || !isLoopback(req)) {
+          sendJson(res, 403, { ok: false, message: '配置接口仅允许本机访问' }, cors);
+          finish(403);
+          return;
+        }
+        if (req.headers['x-setup-token'] !== setupToken) {
+          sendJson(res, 403, { ok: false, message: '配置令牌无效' }, cors);
+          finish(403);
+          return;
+        }
+        let payload: { username?: string; password?: string };
+        try {
+          payload = (await readJsonBody(req)) as { username?: string; password?: string };
+        } catch {
+          sendJson(res, 400, { ok: false, message: '请求格式错误' }, cors);
+          finish(400);
+          return;
+        }
+        const username = String(payload.username ?? '').trim();
+        const password = String(payload.password ?? '');
+        if (!username || !password) {
+          sendJson(res, 400, { ok: false, message: '学号和密码都不能为空' }, cors);
+          finish(400);
+          return;
+        }
+        try {
+          const probeConfig: Config = {
+            ...currentConfig,
+            auth: { mode: 'password', username, password },
+            authSource: 'env',
+          };
+          const probe = new SessionManager({ config: probeConfig, log, useCache: false });
+          const session = await probe.refresh();
+          saveStoredCredentials(username, password);
+          // 重新载入配置与业务服务，不用重启进程
+          currentConfig = loadConfig({ requireAuth: false });
+          currentService = new CreditService({ config: currentConfig, log });
+          void session;
+          onConfigured?.(username);
+          log.info(`已保存本机凭据：${username}`);
+          sendJson(res, 200, { ok: true, username }, cors);
+          finish(200);
+          return;
+        } catch (error) {
+          const message = error instanceof LoginError ? error.message : `登录失败：${(error as Error).message}`;
+          sendJson(res, 400, { ok: false, message }, cors);
+          finish(400);
+          return;
+        }
+      }
+
+      if (path === '/health') {
+        sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            name: 'SecondClass+',
+            version: VERSION,
+            uptime: process.uptime(),
+            configured: currentConfig.auth.mode !== 'none',
+            authSource: currentConfig.authSource,
+          },
+          cors,
+        );
+        finish(200);
+        return;
+      }
+
+      if (path === '/') {
+        if (currentConfig.auth.mode === 'none') {
+          res.writeHead(302, { location: setupUrlFor(req) ?? '/setup' });
+          res.end();
+          finish(302);
+          return;
+        }
         sendJson(res, 200, { ok: true, name: 'SecondClass+', version: VERSION, uptime: process.uptime() }, cors);
         finish(200);
         return;
@@ -144,6 +297,25 @@ export function createApiServer(deps: ServerDeps): Server {
         return;
       }
 
+      // 没配置凭据时，业务接口统一返回可识别的引导，而不是 500
+      if (currentConfig.auth.mode === 'none' && path.startsWith('/api/v1/')) {
+        sendJson(
+          res,
+          409,
+          {
+            error: {
+              code: 'credentials_required',
+              message: '尚未配置青春科大凭据',
+              setupUrl: setupUrlFor(req),
+            },
+          },
+          cors,
+        );
+        finish(409);
+        return;
+      }
+
+      const service = currentService;
       const refresh = url.searchParams.get('refresh') === '1' || method === 'POST';
       const wantData = url.searchParams.get('format') === 'data';
 
@@ -218,9 +390,14 @@ export async function serve(deps: ServerDeps): Promise<Server> {
     server.once('error', reject);
     server.listen(port, host, () => resolve());
   });
-  deps.log.info(`SecondClass+ 已启动：http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`);
-  deps.log.info('  GET  /api/v1/summary      完整学时视图');
-  deps.log.info('  GET  /api/v1/summary.txt  展示文本');
+  const shownHost = host === '0.0.0.0' ? '127.0.0.1' : host;
+  deps.log.info(`SecondClass+ 已启动：http://${shownHost}:${port}`);
+  if (deps.setupToken) {
+    deps.log.info(`  首次配置页：http://${shownHost}:${port}/setup?t=${deps.setupToken}`);
+  }
+  deps.log.info('  GET  /api/v1/data         纯数据');
+  deps.log.info('  GET  /api/v1/summary      数据 + 展示文本');
+  deps.log.info('  GET  /api/v1/summary.txt  纯文本');
   deps.log.info('  GET  /health              健康检查');
   return server;
 }

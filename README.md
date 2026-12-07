@@ -47,9 +47,14 @@
 ```bash
 git clone https://git.ustc.edu.cn/epicethy/secondclass-plus.git SecondClass+
 cd SecondClass+
-cp .env.example .env
-# 编辑 .env，至少填写 YOUTH_USERNAME / YOUTH_PASSWORD
+npm run login      # 浏览器会打开本机配置页，填一次学号密码
 ```
+
+`npm run login` 会起一个只监听 `127.0.0.1` 的临时页面，用一次性令牌打开：
+
+- 页面提交后当场做一次真实登录校验，成功才保存；
+- 凭据存到 `.secondclass/credentials.json`（Linux/macOS 权限 600），**不用手动编辑 .env**；
+- 完成后自动退出，页面提示“可以关闭了”。
 
 ```bash
 npm run summary            # 终端里看结果
@@ -59,8 +64,11 @@ npm run summary -- --data  # 只要数据，不带任何格式
 node src/cli.ts summary --demo   # 没有账号也能看效果
 ```
 
-首次运行会用学号密码登录，并把拿到的 token 缓存到 `.secondclass/session.json`
-（权限 0600，有效期约 6 天），之后启动不再重复登录。
+首次运行还会把 token 缓存到 `.secondclass/session.json`（有效期约 6 天），
+之后启动不再重复登录。
+
+> 也可以完全不用配置页：复制 `.env.example` 为 `.env` 并填写 `YOUTH_USERNAME` / `YOUTH_PASSWORD`
+> / `YOUTH_TOKEN` 任意一组，优先级高于本机凭据文件。
 
 ## 配置项（.env）
 
@@ -70,6 +78,8 @@ node src/cli.ts summary --demo   # 没有账号也能看效果
 | `YOUTH_PASSWORD` | 二选一 | 统一身份认证密码 |
 | `YOUTH_TOKEN` | 可选 | 浏览器里的 `X-Access-Token`，填了就跳过登录 |
 | `YOUTH_CAS_COOKIE` | 可选 | 统一身份认证会话 Cookie，作为登录兜底 |
+| `SECONDCLASS_CREDENTIALS` | 否 | 本机凭据文件路径，默认 `.secondclass/credentials.json` |
+| `SECONDCLASS_NO_OPEN` | 否 | 设 `1` 时不自动拉起浏览器（远程终端/无界面环境），只打印配置页地址 |
 | `PORT` | 否 | HTTP 端口，默认 `8787` |
 | `API_TOKEN` | 否 | 设置后 `/api/*` 需要 `Authorization: Bearer <token>` |
 | `CACHE_TTL_SECONDS` | 否 | 上游数据缓存，默认 `600` |

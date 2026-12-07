@@ -7,6 +7,7 @@
  *   node src/cli.ts probe [--out file.json]                 抓取各接口原始响应，便于适配改版
  *   node src/cli.ts logout                                  清理本地会话缓存
  */
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Server } from 'node:http';
@@ -14,9 +15,12 @@ import { loadConfig, ConfigError, type Config } from './config.ts';
 import { createLogger, type Logger } from './logger.ts';
 import { CreditService } from './service.ts';
 import { formatSummaryText, formatSummaryCompact, type CreditSummary } from './model/credits.ts';
-import { toApiPayload, serve } from './api/server.ts';import { LoginError, SessionManager } from './auth/index.ts';
+import { toApiPayload, serve } from './api/server.ts';
+import { LoginError, SessionManager } from './auth/index.ts';
 import { YouthApiError } from './youth/client.ts';
 import { createDemoService } from './demo.ts';
+import { openBrowser } from './setup/open-browser.ts';
+import { clearStoredCredentials } from './setup/credentials.ts';
 
 interface Flags {
   json: boolean;
@@ -76,7 +80,9 @@ async function main(): Promise<number> {
 
   let config: Config;
   try {
-    config = loadConfig({ requireAuth: !flags.demo });
+    // serve / login 允许无凭据启动（走本机配置页），其余命令必须有凭据
+    const needsAuth = !flags.demo && command !== 'serve' && command !== 'login';
+    config = loadConfig({ requireAuth: needsAuth });
   } catch (error) {
     if (error instanceof ConfigError) {
       console.error('✖ 配置错误：' + error.message);
@@ -100,9 +106,47 @@ async function main(): Promise<number> {
     return 0;
   }
 
+  // 首次配置：起一个临时服务 + 打开浏览器，填完即退出
+  if (command === 'login') {
+    const setupToken = randomBytes(18).toString('base64url');
+    let settle: (username: string) => void = () => {};
+    const configured = new Promise<string>((resolve) => {
+      settle = resolve;
+    });
+    const server = await serve({ config, log, setupToken, onConfigured: (u) => settle(u) });
+    const { port } = config.server;
+    const setupUrl = `http://127.0.0.1:${port}/setup?t=${setupToken}`;
+    console.log('\n请在打开的页面里填写学号与密码（仅本机可访问）：');
+    console.log(`  ${setupUrl}`);
+    console.log('如果浏览器没有自动打开，手动复制上面链接到浏览器即可。\n');
+    if (!openBrowser(setupUrl)) console.log('（未能自动打开浏览器，请手动访问上面的地址）');
+
+    const result = await Promise.race([
+      configured,
+      new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 180_000).unref?.()),
+    ]);
+    server.close();
+    if (result === 'timeout') {
+      console.error('✖ 等待超时（180 秒），未保存任何凭据。');
+      return 1;
+    }
+    console.log(`✔ 已保存 ${result} 的凭据，之后直接 npm run summary 即可。`);
+    return 0;
+  }
+
   if (command === 'serve') {
-    const server = await serve({ config, log });
-    console.log('（可用 --demo 启动无凭据的演示模式）');
+    const setupToken = config.authSource === 'none' ? randomBytes(18).toString('base64url') : undefined;
+    const server = await serve({
+      config,
+      log,
+      ...(setupToken ? { setupToken } : {}),
+    });
+    if (setupToken) {
+      const setupUrl = `http://127.0.0.1:${config.server.port}/setup?t=${setupToken}`;
+      console.log('\n还没有凭据：请在打开的页面里填写一次学号密码（也可以直接访问下面的地址）。');
+      console.log(`  ${setupUrl}\n`);
+      openBrowser(setupUrl);
+    }
     await waitForShutdown(server, log);
     return 0;
   }
@@ -110,7 +154,8 @@ async function main(): Promise<number> {
   if (command === 'logout') {
     const session = new SessionManager({ config, log });
     await session.logout();
-    console.log('已清理本地会话缓存。');
+    const cleared = clearStoredCredentials();
+    console.log(cleared ? '已清理本地会话缓存与本机凭据。' : '已清理本地会话缓存。');
     return 0;
   }
 
