@@ -1,0 +1,341 @@
+# SecondClass+
+
+> 让青春科大（young.ustc.edu.cn）的二课学时「一次看全」。
+> 后端服务 + 命令行 + 可复用库，其他项目一个 GET 就能拿到完整学时视图。
+
+## 为什么要做
+
+青春科大现有学时页面只统计**已完成结项、学时审核通过**的项目：
+
+| 学时状态 | 平台页面 | SecondClass+ |
+| --- | --- | --- |
+| 已结项、审核通过（已生效） | ✅ 显示 | ✅ 本学年学时 |
+| 学时公示中 / 追加学时公示 | ❌ 不显示 | ✅ 显示为 `（+x）` |
+| 已报名但项目未结束 | ❌ 不显示 | ✅ 单列「已报名但未结束」 |
+| 五育模块（德智体美劳）分项 | ✅ | ✅ 分项 + 合计 |
+
+于是你看到的本学年学时，往往比实际「在路上的」少一截。SecondClass+ 把这三类数据
+拼成一行就能读完的视图：
+
+```
+德：本学年 10（+3）| 已报名但未结束 0 | 总 21
+智：本学年 12.5（+2.5）| 已报名但未结束 0 | 总 23.5
+体：本学年 6（+0）| 已报名但未结束 2 | 总 9
+美：本学年 4（+0）| 已报名但未结束 1.5 | 总 7
+劳：本学年 2（+1）| 已报名但未结束 0 | 总 6
+总学时：66.5（其中公示中 6.5）（已发放 60，本学年 34.5）
+```
+
+读法：
+- `本学年 10（+3）` —— 本学年**已发放** 10 学时，另有 3 学时在公示期；
+- `已报名但未结束 0` —— 报名了但项目还没结束，**不计入总**，只是提示；
+- `总 21` —— 从第一学年到当前学年「已发放 + 公示中」。
+
+## 三种用法
+
+1. **当服务跑**：`npm start`，别的应用（小程序、桌面小组件、日程/笔记类 App）直接
+   `GET /api/v1/summary` 或 `/api/v1/summary.txt`。
+2. **当命令行用**：`npm run summary` 在终端里看，或写进 shell 提示符、状态栏脚本。
+3. **当库用**：`import { CreditService } from 'secondclass-plus'`，在你自己的 Node 项目里调用。
+
+## 快速开始
+
+前置：Node.js ≥ 22.18（本项目直接运行 TypeScript，无需打包机；`node -v` 检查）。
+
+```bash
+git clone <repo> SecondClass+
+cd SecondClass+
+cp .env.example .env
+# 编辑 .env，至少填写 YOUTH_USERNAME / YOUTH_PASSWORD
+```
+
+```bash
+npm run summary            # 终端里看结果
+npm start                  # 启动 HTTP 服务，默认 http://127.0.0.1:8787
+npm run summary -- --json  # 数据 + 展示文本（结构化）
+npm run summary -- --data  # 只要数据，不带任何格式
+node src/cli.ts summary --demo   # 没有账号也能看效果
+```
+
+首次运行会用学号密码登录，并把拿到的 token 缓存到 `.secondclass/session.json`
+（权限 0600，有效期约 6 天），之后启动不再重复登录。
+
+## 配置项（.env）
+
+| 变量 | 必填 | 说明 |
+| --- | --- | --- |
+| `YOUTH_USERNAME` | 二选一 | 学工号 / GID（字母大写） |
+| `YOUTH_PASSWORD` | 二选一 | 统一身份认证密码 |
+| `YOUTH_TOKEN` | 可选 | 浏览器里的 `X-Access-Token`，填了就跳过登录 |
+| `YOUTH_CAS_COOKIE` | 可选 | 统一身份认证会话 Cookie，作为登录兜底 |
+| `PORT` | 否 | HTTP 端口，默认 `8787` |
+| `API_TOKEN` | 否 | 设置后 `/api/*` 需要 `Authorization: Bearer <token>` |
+| `CACHE_TTL_SECONDS` | 否 | 上游数据缓存，默认 `600` |
+| `ACADEMIC_YEAR` | 否 | 目标学年 `2026-2027`；留空按 9 月 1 日自动推断 |
+| `TOTAL_MODE` | 否 | `lifetime`（默认，历年已发放+公示中）/ `active`（本学年已发放+公示中）；都不含已报名未结束 |
+| `VERIFY_PUBLICITY` | 否 | `1`（默认）逐个核对外公示名单；`0` 关闭核对、按项目有效学时估算，查询更快但可能多算 |
+| `LOG_LEVEL` | 否 | `debug` / `info` / `warn` / `error` |
+| `YOUTH_BASE_URL` | 否 | 站点根地址，默认 `https://young.ustc.edu.cn` |
+
+> 安全提示：`.env` 已被 `.gitignore` 忽略。服务端只在内存里用密码换 token，
+> 不写日志、不落盘；落盘的只有 token 缓存。
+
+## HTTP 接口
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/health` | 健康检查 |
+| GET | `/api/v1/data` | **纯数据**：领域模型原样返回，不含 `text`/`lines`/`compact` 等展示字段 |
+| GET | `/api/v1/summary` | 数据 + 现成展示文本（`?format=data` 等价于 `/api/v1/data`） |
+| GET | `/api/v1/summary.txt` | 纯文本，直接就是上面那几行 |
+| GET | `/api/v1/modules/:code` | 单模块，`:code` 用 `d/z/t/m/l` 或 `德/智/体/美/劳` |
+| POST | `/api/v1/refresh` | 强制刷新缓存 |
+
+想要“只有数据、不带任何格式”，用 `/api/v1/data`：
+
+```bash
+curl -H "Authorization: Bearer $API_TOKEN" \
+     http://127.0.0.1:8787/api/v1/data
+```
+
+它返回的就是 `CreditSummary` 本身：
+
+```jsonc
+{
+  "student": { "username": "PB…", "realname": "…" },
+  "academicYear": "2026-2027",
+  "generatedAt": "2026-12-07T06:00:00.000Z",
+  "modules": [
+    {
+      "code": "d", "name": "德",
+      "approvedThisYear": 12.5,
+      "pending": 0,
+      "enrolledOpen": 0,
+      "approvedAllYears": 12.5,
+      "total": 12.5,
+      "pendingItems": [],
+      "enrolledItems": []
+    }
+  ],
+  "totals": { "approvedThisYear": 57.5, "pending": 11.5, "enrolledOpen": 1, "approvedAllYears": 57.5, "total": 69 },
+  "warnings": []
+}
+```
+
+```bash
+curl http://127.0.0.1:8787/api/v1/summary.txt
+
+curl -H "Authorization: Bearer $API_TOKEN" \
+     "http://127.0.0.1:8787/api/v1/summary"
+```
+
+`/api/v1/summary` 的关键字段：
+
+```jsonc
+{
+  "student": { "username": "PB21000000", "realname": "张三" },
+  "academicYear": "2026-2027",
+  "modules": [
+    {
+      "code": "d",
+      "name": "德",
+      "approvedThisYear": 10,   // 本学年已发放
+      "pending": 3,             // 公示中 / 追加公示（已核实名单有我）
+      "enrolledOpen": 0,        // 已报名但未结束，仅提示，不计入 total
+      "approvedAllYears": 18,   // 历年累计已发放
+      "total": 21,              // 历年已发放 + 公示中
+      "pendingItems": [
+        { "title": "校园歌手大赛", "hours": 3, "status": "学时公示中", "verifiedByPublicityList": true }
+      ],
+      "enrolledItems": []
+    }
+  ],
+  "totals": {
+    "approvedThisYear": 34.5,
+    "pending": 6.5,
+    "enrolledOpen": 3.5,
+    "approvedAllYears": 60,
+    "total": 66.5
+  },
+  "text": "德：本学年 10（+3）| 已报名但未结束 0 | 总 21\n…",
+  "compact": "德10(+3) 智12.5(+2.5) 体6 美4 劳2(+1) 总66.5(含公示6.5)",
+  "warnings": []
+}
+```
+
+`warnings` 是数据可信度提示：某个接口不可用时（例如平台调整了字段，或某个公示项目的
+名单读不到），核心学时照常返回，缺什么会在 `warnings` 里说明。
+
+## 集成到其他项目
+
+### 1. 任意客户端（HTTP）
+
+```ts
+// 建议客户端缓存 5~10 分钟，别每次打开页面都打服务端
+const res = await fetch('https://your-host/api/v1/data', {
+  headers: { Authorization: `Bearer ${API_TOKEN}` },
+});
+const data = await res.json();
+console.log(data.totals.total);        // 只要数据，自己排版
+```
+
+移动端、桌面端都是同一个套路：`/api/v1/data` 只有数据，`/api/v1/summary` 附带
+现成的 `text` / `compact`，`/api/v1/summary.txt` 连 JSON 都不用解析。
+
+### 2. 当作 npm 依赖（同仓库的 Node 项目）
+
+```bash
+npm run build   # 产出 dist/
+npm pack        # 或直接 "secondclass-plus": "file:../SecondClass+"
+```
+
+```ts
+import { CreditService, loadConfig, formatSummaryText } from 'secondclass-plus';
+
+const service = new CreditService({ config: loadConfig() });
+const summary = await service.getSummary();
+console.log(formatSummaryText(summary));
+```
+
+### 3. 塞进命令行提示符
+
+```bash
+# 打印一行紧凑版本（德10(+3) 智12.5(+2.5) … 总66.5(含公示6.5)）
+node src/cli.ts summary --json | jq -r .compact
+```
+
+## 数据口径
+
+注意：平台的学时是**项目级状态**驱动的，不是一条「学时记录」表。所以这里每一个数都能对应到
+你实际参加的项目。
+
+| 字段 | 含义 | 来源（均已实测） |
+| --- | --- | --- |
+| `approvedThisYear` | 本学年已发放学时 | `getModuleScoreAndHours` → `hours{d,z,t,m,l}` |
+| `approvedAllYears` | 历年累计已发放 | `userScoreHours` → 各学年 `itemMap` 求和 |
+| `pending` | 公示中 / 追加学时公示，且**已核实在公示名单里** | 我的报名 → 状态 30/31 → `listHours` 名单 |
+| `enrolledOpen` | 已报名、项目尚未结束的**预计**学时 | 我的报名 → 状态 26/28 且未到 `et` |
+| `total` | `lifetime`（默认）：历年已发放 + 公示中；`active`：本学年已发放 + 公示中 | 见 `TOTAL_MODE` |
+
+要点：
+
+1. **`total` 不含「已报名但未结束」**。那部分只是提示，学时还没开始产生。
+2. **`total` 含公示期学时**，所以行末不再重复 `（+x）`；公示部分在总数行单独标注
+   （`总学时：…（其中公示中 …）`）。
+3. **公示中 ≠ 一定能拿**。平台按项目公示名单发放学时，没签到、作品未过审的人即便
+   「报名了」也不在名单里。本项目会逐个项目查名单确认，见下一节。
+4. **项目结束时间以平台 `et` 为准**，已过 `et` 的项目不再算「未结束」。
+5. **学年按北京时间 9 月 1 日切分**，与服务器时区无关。要固定学年就设 `ACADEMIC_YEAR=2026-2027`。
+
+## 公示名单校验（为什么 `（+x）` 可信）
+
+只看「项目状态 = 学时公示中」是不够的：一个项目可能 31 人报名、只有 8 人进公示名单。
+本项目对每个公示中项目再查一次名单：
+
+```
+GET /item/summary/listHours?itemId=<项目>&userCode=<学号>&pageNo=1&pageSize=1
+→ records[0].hours 就是我在该项目上的公示学时
+```
+
+- **支持按 `userCode` 过滤**，所以每个项目只要 1 次请求，不用翻页（134 人的大项目也是 1 次）；
+- 命中 → 计入 `pending`，学时取名单里的 `hours`（没有则回退 `customHours`）；
+- 未命中 → **不计入**，并在 `warnings` 里点名是哪些项目；
+- 接口不可用 → 退回按项目有效学时估算，`verifiedByPublicityList` 为 `false`，便于调用方自行判断。
+
+实测样例（同一门课，报名 11 人、公示名单 8 人）：未进名单的同学不会凭空多出学时。
+
+## 登录与排错
+
+登录有两种方式，按 `YOUTH_TOKEN` → 统一身份认证（CAS）的顺序尝试。
+
+**账号密码登录已实测可用**，走的是学校和平台真实的那条链路：
+
+```
+GET  id.ustc.edu.cn/cas/login?service=…      取 #login-croypto 与 #login-page-flowkey
+POST id.ustc.edu.cn/cas/login                密码 AES-128-ECB(croypto) 后表单提交 → 302 带 ticket
+GET  young.ustc.edu.cn/…?ticket=ST-xxx       建立平台会话
+GET  …/cas/client/checkSsoLogin?ticket&service → { token, userInfo }
+```
+
+其中两个细节很容易踩坑，代码里已处理：密码必须用登录页下发的 `croypto` 做
+AES-128-ECB/PKCS7 再 Base64；换 token 的接口是 **GET + query**，用 POST 会返回
+「请求不支持或者没有权限」。
+
+**备选：直接用 token**，适合排障或不想让服务保存密码的场景：
+
+1. 浏览器登录 <https://young.ustc.edu.cn>；
+2. 开发者工具 → Network，随便点一个请求，复制请求头 `X-Access-Token`；
+3. 填到 `.env` 的 `YOUTH_TOKEN`，跑 `npm run summary`。
+
+拿到 token 后会缓存 6 天（平台侧约 7 天过期），期间不会重复登录。
+如果报错，先跑：
+
+```bash
+npm run probe    # 抓取各接口原始响应，存到 .secondclass/probe-*.json
+```
+
+### 项目状态码对照
+
+平台的「学时公示」是**项目级状态**，页面不展示它，但它决定你有没有「在路上」的学时：
+
+| itemStatus | 含义 | SecondClass+ 归类 |
+| --- | --- | --- |
+| 26 / 28 | 报名中 / 报名已结束 | 已报名但未结束（项目还没结束才算） |
+| 30 | 学时公示中 | 公示中学时 → `（+x）` |
+| 31 | 追加学时公示 | 追加公示学时 → `（+x）` |
+| 32 | 公示已结束 | 已计入 |
+| 33 / 34 | 学时申请中 / 审核通过 | 已计入 |
+| 40 | 结项 | 已计入 |
+| -3 | 异常结项 | 忽略 |
+
+## 目录结构
+
+```
+src/
+  cli.ts            命令行：summary / serve / probe / logout
+  config.ts         .env → 强类型配置，启动即校验
+  env.ts            零依赖 .env 解析
+  service.ts        登录 + 抓取 + 归类（状态码 → 展示口径）+ 缓存
+  demo.ts           演示数据（无凭据也能跑通）
+  http/
+    client.ts       Cookie 感知的 HTTP 客户端（手动跟随 CAS 重定向）
+    cookie-jar.ts   最小 Cookie Jar
+  auth/
+    index.ts        会话管理：token / CAS，带磁盘缓存
+    cas.ts          统一身份认证登录（AES 密码加密 + 票据换 token）
+  youth/
+    endpoints.ts    平台接口清单与项目状态字典
+    client.ts       API 客户端：鉴权头、响应解包、token 失效识别
+  model/
+    credits.ts      领域模型与展示格式（纯函数，好测）
+  api/
+    server.ts       node:http 路由，零依赖
+test/
+  credits.test.ts   展示格式与合计口径
+  platform.test.ts  状态归类、时间解析、CAS 密码加密
+```
+
+## 开发
+
+```bash
+npm run typecheck   # 类型检查
+npm test            # node:test
+npm run demo        # 用演示数据看输出
+```
+
+项目是零运行时依赖的（只用 Node 内置模块），devDependencies 只有 `typescript`
+和 `@types/node`，方便别人 fork 后直接改。
+
+## 已知限制
+
+- **只读**：不报名、不提交、不做任何写操作，出错也不会影响你的二课记录。
+- **首次查询略慢**：需要为每个报名项目补一次项目详情，再为每个公示中项目查一次公示名单
+  （并发 6，项目与名单各缓存 30 分钟，整体结果缓存 `CACHE_TTL_SECONDS` 默认 10 分钟）。
+- **依赖平台内部接口**：平台改版时可能失效，用 `npm run probe` 抓原始响应即可定位。
+- **一人一实例**：设计上服务一个账号（本地/自建），没有多租户隔离。
+
+## 许可
+
+MIT。接口路径与状态码来自对平台前端的公开分析，仅用于读取本人数据；
+请勿用于自动化刷学时等违反校规的用途。
+

@@ -1,0 +1,44 @@
+{
+  "name": "secondclass-plus",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SecondClass+ —— 让青春科大二课学时「看得全」的后端服务：本学年学时、学时公示中、追加学时、已报名未结束项目，并通过 HTTP API 供其他应用读取。",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "dev": "node --watch src/cli.ts serve",
+    "start": "node src/cli.ts serve",
+    "summary": "node src/cli.ts summary",
+    "demo": "node src/cli.ts summary --demo",
+    "probe": "node src/cli.ts probe",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "keywords": [
+    "ustc",
+    "second-class",
+    "第二课堂",
+    "学时",
+    "青春科大"
+  ],
+  "license": "MIT",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "5.9"
+  }
+}
