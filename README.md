@@ -47,14 +47,18 @@
 ```bash
 git clone https://git.ustc.edu.cn/epicethy/secondclass-plus.git SecondClass+
 cd SecondClass+
-npm run login      # 浏览器会打开本机配置页，填一次学号密码
+npm run login      # 用本机浏览器打开学校登录页，登录后自动取回 token
 ```
 
-`npm run login` 会起一个只监听 `127.0.0.1` 的临时页面，用一次性令牌打开：
+`npm run login` 的做法是「借你本机已有的浏览器，不碰密码」：
 
-- 页面提交后当场做一次真实登录校验，成功才保存；
-- 凭据存到 `.secondclass/credentials.json`（Linux/macOS 权限 600），**不用手动编辑 .env**；
-- 完成后自动退出，页面提示“可以关闭了”。
+1. 用**临时配置目录**启动 Edge / Chrome（不影响你日常浏览器的登录状态）；
+2. 打开学校统一身份认证页（service 指向青春科大），你在**学校自己的页面**里完成登录（含二次验证）；
+3. 登录成功后通过 DevTools 协议读回页面 localStorage 里的 token，存到
+   `.secondclass/token.json`，然后关掉这个临时浏览器、删掉临时配置。
+
+密码全程只进学校页面，本项目不接收、不保存。代价是 **token 约 7 天过期**，到期后
+重新执行一次 `npm run login` 即可（不会自动弹窗，需要时再登录）。
 
 ```bash
 npm run summary            # 终端里看结果
@@ -64,11 +68,16 @@ npm run summary -- --data  # 只要数据，不带任何格式
 node src/cli.ts summary --demo   # 没有账号也能看效果
 ```
 
-首次运行还会把 token 缓存到 `.secondclass/session.json`（有效期约 6 天），
-之后启动不再重复登录。
+**兜底方案**（没有 Chromium、或安全软件拦了调试端口）：
 
-> 也可以完全不用配置页：复制 `.env.example` 为 `.env` 并填写 `YOUTH_USERNAME` / `YOUTH_PASSWORD`
-> / `YOUTH_TOKEN` 任意一组，优先级高于本机凭据文件。
+```bash
+npm run login -- --password   # 打开本机表单页，填学号密码，存 .secondclass/credentials.json
+```
+
+这种方式会把密码存在本机文件里（600），好处是可以自动续期、不用每 7 天重登。
+
+> 也可以完全不用登录命令：复制 `.env.example` 为 `.env` 并填写 `YOUTH_USERNAME` /
+> `YOUTH_PASSWORD` / `YOUTH_TOKEN` 任意一组，优先级最高。
 
 ## 配置项（.env）
 
@@ -79,6 +88,7 @@ node src/cli.ts summary --demo   # 没有账号也能看效果
 | `YOUTH_TOKEN` | 可选 | 浏览器里的 `X-Access-Token`，填了就跳过登录 |
 | `YOUTH_CAS_COOKIE` | 可选 | 统一身份认证会话 Cookie，作为登录兜底 |
 | `SECONDCLASS_CREDENTIALS` | 否 | 本机凭据文件路径，默认 `.secondclass/credentials.json` |
+| `SECONDCLASS_TOKEN_FILE` | 否 | 本机 token 文件路径，默认 `.secondclass/token.json` |
 | `SECONDCLASS_NO_OPEN` | 否 | 设 `1` 时不自动拉起浏览器（远程终端/无界面环境），只打印配置页地址 |
 | `PORT` | 否 | HTTP 端口，默认 `8787` |
 | `API_TOKEN` | 否 | 设置后 `/api/*` 需要 `Authorization: Bearer <token>` |
@@ -355,6 +365,10 @@ npm run smoke:collector  # 用本地 token 模拟 WebView 跑一遍注入脚本
 ## 已知限制
 
 - **只读**：不报名、不提交、不做任何写操作，出错也不会影响你的二课记录。
+- **token 只有 7 天**：`npm run login` 走浏览器取 token，过期后需要重新登录一次
+  （不会自动弹窗）。想长期免登录就用 `--password` 模式或 `.env`。
+- **浏览器模式依赖 Chromium**：需要本机装 Edge 或 Chrome；部分企业/安全软件会拦截
+  调试端口，这时命令会提示改用 `--password`。
 - **首次查询略慢**：需要为每个报名项目补一次项目详情，再为每个公示中项目查一次公示名单
   （并发 6，项目与名单各缓存 30 分钟，整体结果缓存 `CACHE_TTL_SECONDS` 默认 10 分钟）。
 - **依赖平台内部接口**：平台改版时可能失效，用 `npm run probe` 抓原始响应即可定位。

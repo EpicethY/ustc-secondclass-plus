@@ -122,7 +122,14 @@ export class SessionManager {
     if (auth.mode === 'none') {
       throw new LoginError(
         '还没有配置青春科大凭据',
-        '运行 `npm run login` 在浏览器里填一次学号密码，或直接在 .env 里填写 YOUTH_USERNAME / YOUTH_PASSWORD。',
+        '运行 `npm run login` 用浏览器登录一次（密码不经过本项目），或直接在 .env 里填写 YOUTH_USERNAME / YOUTH_PASSWORD。',
+      );
+    }
+
+    if (auth.mode === 'token' && this.config.tokenExpired) {
+      throw new LoginError(
+        'token 已过期（有效期约 7 天）',
+        '运行 `npm run login` 重新登录一次即可。',
       );
     }
 

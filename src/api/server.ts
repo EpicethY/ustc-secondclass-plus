@@ -297,7 +297,7 @@ export function createApiServer(deps: ServerDeps): Server {
         return;
       }
 
-      // 没配置凭据时，业务接口统一返回可识别的引导，而不是 500
+      // 没配置凭据 / token 过期时，业务接口统一返回可识别的引导，而不是 500
       if (currentConfig.auth.mode === 'none' && path.startsWith('/api/v1/')) {
         sendJson(
           res,
@@ -306,7 +306,25 @@ export function createApiServer(deps: ServerDeps): Server {
             error: {
               code: 'credentials_required',
               message: '尚未配置青春科大凭据',
+              hint: '运行 npm run login 用浏览器登录一次',
               setupUrl: setupUrlFor(req),
+            },
+          },
+          cors,
+        );
+        finish(409);
+        return;
+      }
+
+      if (currentConfig.auth.mode === 'token' && currentConfig.tokenExpired && path.startsWith('/api/v1/')) {
+        sendJson(
+          res,
+          409,
+          {
+            error: {
+              code: 'token_expired',
+              message: 'token 已过期（有效期约 7 天）',
+              hint: '运行 npm run login 重新登录一次',
             },
           },
           cors,

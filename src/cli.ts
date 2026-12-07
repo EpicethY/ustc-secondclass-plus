@@ -21,23 +21,28 @@ import { YouthApiError } from './youth/client.ts';
 import { createDemoService } from './demo.ts';
 import { openBrowser } from './setup/open-browser.ts';
 import { clearStoredCredentials } from './setup/credentials.ts';
+import { clearStoredToken, saveStoredToken } from './setup/token-store.ts';
+import { BrowserLoginError, loginWithBrowser } from './setup/browser-login.ts';
 
 interface Flags {
   json: boolean;
   data: boolean;
   refresh: boolean;
   demo: boolean;
+  /** login 的兜底模式：用本机表单存学号密码 */
+  password: boolean;
   out?: string;
 }
 
 function parseFlags(argv: string[]): Flags {
-  const flags: Flags = { json: false, data: false, refresh: false, demo: false };
+  const flags: Flags = { json: false, data: false, refresh: false, demo: false, password: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--json') flags.json = true;
     else if (a === '--data') flags.data = true;
     else if (a === '--refresh' || a === '-r') flags.refresh = true;
     else if (a === '--demo') flags.demo = true;
+    else if (a === '--password' || a === '-p') flags.password = true;
     else if (a === '--out' || a === '-o') {
       const next = argv[++i];
       if (next) flags.out = next;
@@ -106,46 +111,61 @@ async function main(): Promise<number> {
     return 0;
   }
 
-  // 首次配置：起一个临时服务 + 打开浏览器，填完即退出
+  // 登录：默认用本机浏览器打开学校登录页取 token；--password 退回本机表单
   if (command === 'login') {
-    const setupToken = randomBytes(18).toString('base64url');
-    let settle: (username: string) => void = () => {};
-    const configured = new Promise<string>((resolve) => {
-      settle = resolve;
-    });
-    const server = await serve({ config, log, setupToken, onConfigured: (u) => settle(u) });
-    const { port } = config.server;
-    const setupUrl = `http://127.0.0.1:${port}/setup?t=${setupToken}`;
-    console.log('\n请在打开的页面里填写学号与密码（仅本机可访问）：');
-    console.log(`  ${setupUrl}`);
-    console.log('如果浏览器没有自动打开，手动复制上面链接到浏览器即可。\n');
-    if (!openBrowser(setupUrl)) console.log('（未能自动打开浏览器，请手动访问上面的地址）');
+    if (flags.password) return runPasswordLogin(config, log);
 
-    const result = await Promise.race([
-      configured,
-      new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 180_000).unref?.()),
-    ]);
-    server.close();
-    if (result === 'timeout') {
-      console.error('✖ 等待超时（180 秒），未保存任何凭据。');
-      return 1;
+    try {
+      console.log('正在启动本机浏览器（临时配置，不影响你日常浏览器的登录状态）…');
+      const result = await loginWithBrowser({
+        baseUrl: config.baseUrl,
+        log,
+        onReady: ({ browser }) => {
+          console.log(`\n已用 ${browser.slice(0, 0)}浏览器打开学校统一身份认证页。`);
+          console.log('请在那个窗口里完成登录（含可能的二次验证），本命令会自动取回 token 并关闭窗口。');
+          console.log('（若窗口没有出现，请检查是否被安全软件拦截）\n');
+        },
+      });
+      saveStoredToken({
+        token: result.token,
+        ...(result.expiresAt === undefined ? {} : { expiresAt: result.expiresAt }),
+        ...(result.username ? { username: result.username } : {}),
+        source: 'browser',
+      });
+      const left = result.expiresAt ? Math.max(0, Math.round((result.expiresAt - Date.now()) / 86400000)) : undefined;
+      console.log(
+        `✔ 已保存 token（${result.username ?? '未知用户'}）` +
+          (left === undefined ? '' : `，约 ${left} 天后过期`) +
+          '。之后直接 npm run summary 即可。',
+      );
+      return 0;
+    } catch (error) {
+      if (error instanceof BrowserLoginError) {
+        console.error('✖ ' + error.message);
+        if (error.stage !== 'timeout') {
+          console.error('可以改用：npm run login -- --password（在网页里填学号密码，会存到本机）');
+        }
+        return 1;
+      }
+      throw error;
     }
-    console.log(`✔ 已保存 ${result} 的凭据，之后直接 npm run summary 即可。`);
-    return 0;
   }
 
   if (command === 'serve') {
-    const setupToken = config.authSource === 'none' ? randomBytes(18).toString('base64url') : undefined;
+    const needsLogin = config.auth.mode === 'none' || config.tokenExpired === true;
+    const setupToken = needsLogin ? randomBytes(18).toString('base64url') : undefined;
     const server = await serve({
       config,
       log,
       ...(setupToken ? { setupToken } : {}),
     });
     if (setupToken) {
-      const setupUrl = `http://127.0.0.1:${config.server.port}/setup?t=${setupToken}`;
-      console.log('\n还没有凭据：请在打开的页面里填写一次学号密码（也可以直接访问下面的地址）。');
-      console.log(`  ${setupUrl}\n`);
-      openBrowser(setupUrl);
+      console.log(
+        config.tokenExpired
+          ? '\ntoken 已过期（有效期约 7 天），请运行：npm run login'
+          : '\n还没有登录凭据，请运行：npm run login',
+      );
+      console.log('（不会自动打开浏览器；需要时再登录即可）\n');
     }
     await waitForShutdown(server, log);
     return 0;
@@ -154,8 +174,13 @@ async function main(): Promise<number> {
   if (command === 'logout') {
     const session = new SessionManager({ config, log });
     await session.logout();
-    const cleared = clearStoredCredentials();
-    console.log(cleared ? '已清理本地会话缓存与本机凭据。' : '已清理本地会话缓存。');
+    const clearedCreds = clearStoredCredentials();
+    const clearedToken = clearStoredToken();
+    console.log(
+      clearedCreds || clearedToken
+        ? '已清理本地会话缓存、token 与本机凭据。'
+        : '已清理本地会话缓存。',
+    );
     return 0;
   }
 
@@ -191,6 +216,36 @@ async function main(): Promise<number> {
   } catch (error) {
     return reportError(error);
   }
+}
+
+/** 兜底模式：本机表单（保存学号密码，可自动续期；无 Chromium 时用）。 */
+async function runPasswordLogin(config: Config, log: Logger): Promise<number> {
+  const setupToken = randomBytes(18).toString('base64url');
+  let settle: (username: string) => void = () => {};
+  const configured = new Promise<string>((resolve) => {
+    settle = resolve;
+  });
+  const server = await serve({ config, log, setupToken, onConfigured: (u) => settle(u) });
+  const setupUrl = `http://127.0.0.1:${config.server.port}/setup?t=${setupToken}`;
+  console.log('\n请在打开的页面里填写学号与密码（仅本机可访问）：');
+  console.log(`  ${setupUrl}`);
+  console.log('如果浏览器没有自动打开，手动复制上面链接到浏览器即可。\n');
+  if (!openBrowser(setupUrl)) console.log('（未能自动打开浏览器，请手动访问上面的地址）');
+
+  const result = await Promise.race([
+    configured,
+    new Promise<'timeout'>((resolve) => {
+      const timer = setTimeout(() => resolve('timeout'), 180_000);
+      timer.unref?.();
+    }),
+  ]);
+  server.close();
+  if (result === 'timeout') {
+    console.error('✖ 等待超时（180 秒），未保存任何凭据。');
+    return 1;
+  }
+  console.log(`✔ 已保存 ${result} 的凭据，之后直接 npm run summary 即可。`);
+  return 0;
 }
 
 function reportError(error: unknown): number {

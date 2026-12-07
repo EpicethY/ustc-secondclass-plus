@@ -4,10 +4,11 @@
  */
 import { loadEnvFile } from './env.ts';
 import { loadStoredCredentials } from './setup/credentials.ts';
+import { isTokenExpired, loadStoredToken } from './setup/token-store.ts';
 
 export type TotalMode = 'active' | 'lifetime';
-/** 凭据来源：环境变量/.env、本地设置页存的文件、或完全没有 */
-export type AuthSource = 'env' | 'file' | 'none';
+/** 凭据来源：环境变量/.env、本机 token 文件、本机账号密码文件、或完全没有 */
+export type AuthSource = 'env' | 'token-file' | 'file' | 'none';
 export type AuthMode = 'token' | 'password' | 'none';
 
 export interface AuthConfig {
@@ -35,6 +36,10 @@ export interface Config {
   baseUrl: string;
   /** 是否逐个核对「学时公示」名单里是否有本人（默认 true） */
   verifyPublicity: boolean;
+  /** token 模式下 token 的过期时间（毫秒）；无法解析时为 undefined */
+  tokenExpiresAt?: number;
+  /** token 是否已过期（仅 token 模式有意义） */
+  tokenExpired?: boolean;
 }
 
 export class ConfigError extends Error {
@@ -72,22 +77,26 @@ export function loadConfig(options: { envPath?: string; requireAuth?: boolean } 
 
   const envUsername = str('YOUTH_USERNAME');
   const envPassword = str('YOUTH_PASSWORD');
-  const token = str('YOUTH_TOKEN');
+  const envToken = str('YOUTH_TOKEN');
   const casCookie = str('YOUTH_CAS_COOKIE');
   const requireAuth = options.requireAuth ?? true;
 
-  // .env 没填就退回本机设置页存下的凭据
-  const stored =
+  // 优先级：环境变量 token > 本机 token 文件 > .env 账号密码 > 本机账号密码文件
+  const storedToken = envToken ? undefined : loadStoredToken();
+  const token = envToken ?? storedToken?.token;
+  const storedCredentials =
     envUsername && envPassword ? undefined : loadStoredCredentials();
-  const username = envUsername ?? stored?.username;
-  const password = envPassword ?? stored?.password;
-  const authSource: AuthSource = token
+  const username = envUsername ?? storedCredentials?.username;
+  const password = envPassword ?? storedCredentials?.password;
+  const authSource: AuthSource = envToken
     ? 'env'
-    : envUsername && envPassword
-      ? 'env'
-      : stored
-        ? 'file'
-        : 'none';
+    : storedToken
+      ? 'token-file'
+      : envUsername && envPassword
+        ? 'env'
+        : storedCredentials
+          ? 'file'
+          : 'none';
 
   let mode: AuthMode;
   if (token) mode = 'token';
@@ -97,7 +106,7 @@ export function loadConfig(options: { envPath?: string; requireAuth?: boolean } 
     throw new ConfigError(
       [
         '缺少青春科大凭据。两种填法，任选其一：',
-        '  1) 直接运行 `npm run login`，在打开的网页里填学号密码（会存到 .secondclass/credentials.json）；',
+        '  1) 运行 `npm run login`：会用本机浏览器打开学校登录页，登录后自动保存 token（推荐，密码不经过本项目）；',
         '  2) 复制 .env.example 为 .env，填写 YOUTH_USERNAME / YOUTH_PASSWORD / YOUTH_TOKEN 任意一组。',
       ].join('\n'),
     );
@@ -119,6 +128,8 @@ export function loadConfig(options: { envPath?: string; requireAuth?: boolean } 
     ? (logLevelRaw as Config['logLevel'])
     : 'info';
 
+  const tokenExpired = token ? isTokenExpired(token) : undefined;
+
   return {
     authSource,
     auth: {
@@ -128,6 +139,7 @@ export function loadConfig(options: { envPath?: string; requireAuth?: boolean } 
       ...(token === undefined ? {} : { token }),
       ...(casCookie === undefined ? {} : { casCookie }),
     },
+    ...(tokenExpired === undefined ? {} : { tokenExpired }),
     server: {
       host: str('HOST') ?? '0.0.0.0',
       port: int('PORT', 8787, 1, 65535),
