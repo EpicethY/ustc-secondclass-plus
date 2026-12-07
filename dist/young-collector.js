@@ -246,18 +246,37 @@ function normalizeModuleKey(raw) {
     const chinese = { 德: 'd', 智: 'z', 体: 't', 美: 'm', 劳: 'l' };
     return chinese[raw.trim()];
 }
-/** 解析平台的 `2026-12-06 12:00:00` / 毫秒时间戳。 */
+/** 平台返回的是北京时间墙钟，没带时区时必须按 +08:00 解释（否则在 UTC 机器上会偏移 8 小时）。 */
+function toPlatformInstant(raw) {
+    const s = raw.trim().replace(' ', 'T');
+    if (!/^\d{4}-\d{2}-\d{2}/.test(s))
+        return undefined;
+    // 已经带了时区（Z 或 ±hh:mm / ±hhmm）就原样解析
+    const hasZone = /(?:z|[+-]\d{2}:?\d{2})$/i.test(s);
+    const iso = hasZone
+        ? s
+        : /^\d{4}-\d{2}-\d{2}$/.test(s)
+            ? `${s}T00:00:00+08:00`
+            : `${s}+08:00`;
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? undefined : d;
+}
+/** 解析平台的 `2026-12-06 12:00:00`（北京时间）/ 秒或毫秒时间戳。 */
 function parsePlatformTime(value) {
     if (value === null || value === undefined || value === '')
         return undefined;
-    if (typeof value === 'number')
-        return new Date(value);
+    if (typeof value === 'number') {
+        // 10 位是秒，13 位是毫秒
+        const ms = Math.abs(value) < 1e12 ? value * 1000 : value;
+        return new Date(ms);
+    }
     if (typeof value === 'string') {
-        if (/^\d{10,13}$/.test(value))
-            return new Date(Number(value));
-        const normalized = value.includes('T') ? value : value.replace(' ', 'T');
-        const d = new Date(normalized);
-        return Number.isNaN(d.getTime()) ? undefined : d;
+        const trimmed = value.trim();
+        if (/^\d{10,13}$/.test(trimmed)) {
+            const ms = trimmed.length === 10 ? Number(trimmed) * 1000 : Number(trimmed);
+            return new Date(ms);
+        }
+        return toPlatformInstant(trimmed);
     }
     return undefined;
 }
@@ -363,7 +382,8 @@ function parseTokenClaims(token) {
 const DEFAULT_BASE_URL = 'https://young.ustc.edu.cn';
 const LOGIN_PATH = '/login/sc-wisdom-group-learning/';
 function host() {
-    return (typeof window !== 'undefined' ? window : globalThis);
+    const g = globalThis;
+    return typeof g.window !== 'undefined' && g.window ? g.window : g;
 }
 function storage() {
     try {
