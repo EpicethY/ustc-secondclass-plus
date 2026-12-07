@@ -60,6 +60,9 @@ npm run login      # 用本机浏览器打开学校登录页，登录后自动�
 密码全程只进学校页面，本项目不接收、不保存。代价是 **token 约 7 天过期**，到期后
 重新执行一次 `npm run login` 即可（不会自动弹窗，需要时再登录）。
 
+> 这条链路已在 Edge 158 上实测通过；换机器或报错时先跑 `npm run smoke:browser` 自检
+> （不需要账号，纯本地假页面）。
+
 ```bash
 npm run summary            # 终端里看结果
 npm start                  # 启动 HTTP 服务，默认 http://127.0.0.1:8787
@@ -337,11 +340,19 @@ src/
     credits.ts      领域模型与展示格式（纯函数，好测）
   api/
     server.ts       node:http 路由，零依赖
+  setup/
+    browser-login.ts  用本机 Edge/Chrome 登录并取回 token（CDP，零依赖）
+    token-store.ts    token 本地存储与过期判定
+    credentials.ts    账号密码兜底存储
+    page.ts           本机表单页（--password 模式）
+    open-browser.ts   调起系统浏览器
 dist/
   young-collector.js 注入脚本产物（已入库，直接给 App 用）
 scripts/
   collector-bundle.mjs  tsc 产物 → 单文件 IIFE
-  smoke-collector.mjs   在 Node 里模拟 WebView 跑一遍
+  smoke-collector.mjs   在 Node 里模拟 WebView 跑一遍注入脚本
+  smoke-browser-login.mjs  验证「浏览器 → CDP → 取 token」链路（不需要账号）
+  smoke-setup.mjs       验证本机表单配置流程
 test/
   credits.test.ts     展示格式与合计口径
   platform.test.ts    状态归类、时间解析、CAS 密码加密
@@ -357,6 +368,8 @@ npm test                 # node:test
 npm run demo             # 用演示数据看输出
 npm run build:collector  # 重新生成 dist/young-collector.js
 npm run smoke:collector  # 用本地 token 模拟 WebView 跑一遍注入脚本
+npm run smoke:browser    # 自检「浏览器 → CDP → 取 token」链路（不需要账号）
+npm run smoke:setup      # 自检本机表单配置流程（会真登录一次）
 ```
 
 项目是零运行时依赖的（只用 Node 内置模块），devDependencies 只有 `typescript`
@@ -367,8 +380,9 @@ npm run smoke:collector  # 用本地 token 模拟 WebView 跑一遍注入脚本
 - **只读**：不报名、不提交、不做任何写操作，出错也不会影响你的二课记录。
 - **token 只有 7 天**：`npm run login` 走浏览器取 token，过期后需要重新登录一次
   （不会自动弹窗）。想长期免登录就用 `--password` 模式或 `.env`。
-- **浏览器模式依赖 Chromium**：需要本机装 Edge 或 Chrome；部分企业/安全软件会拦截
-  调试端口，这时命令会提示改用 `--password`。
+- **浏览器模式依赖 Chromium**：需要本机装 Edge 或 Chrome（已在 Edge 158 / Chrome 上实测通过）；
+  少数企业策略或安全软件会拦截调试端口，这时命令会提示改用 `--password`。
+  换机器或报错时先跑 `npm run smoke:browser` 自检。
 - **首次查询略慢**：需要为每个报名项目补一次项目详情，再为每个公示中项目查一次公示名单
   （并发 6，项目与名单各缓存 30 分钟，整体结果缓存 `CACHE_TTL_SECONDS` 默认 10 分钟）。
 - **依赖平台内部接口**：平台改版时可能失效，用 `npm run probe` 抓原始响应即可定位。
