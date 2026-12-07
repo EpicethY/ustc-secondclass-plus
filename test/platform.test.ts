@@ -64,9 +64,17 @@ test('classifyRegistration：缺 validHour 时回退到报名学时', () => {
   assert.equal(info.hours, 4);
 });
 
-test('parsePlatformTime 兼容空格时间与毫秒时间戳', () => {
+test('parsePlatformTime 把不带时区的墙钟按北京时间解释（不依赖本机时区）', () => {
   assert.equal(parsePlatformTime('2026-12-06 12:00:00')?.toISOString(), '2026-12-06T04:00:00.000Z');
+  assert.equal(parsePlatformTime('2026-12-06T12:00:00')?.toISOString(), '2026-12-06T04:00:00.000Z');
+  assert.equal(parsePlatformTime('2026-12-06')?.toISOString(), '2026-12-05T16:00:00.000Z');
+  // 已带时区就不该再补 +08:00
+  assert.equal(parsePlatformTime('2026-12-06T12:00:00Z')?.toISOString(), '2026-12-06T12:00:00.000Z');
+  assert.equal(parsePlatformTime('2026-12-06T12:00:00+08:00')?.toISOString(), '2026-12-06T04:00:00.000Z');
+  // 时间戳：13 位是毫秒，10 位是秒
   assert.equal(parsePlatformTime(1796362319000)?.getTime(), 1796362319000);
+  assert.equal(parsePlatformTime('1796362319000')?.getTime(), 1796362319000);
+  assert.equal(parsePlatformTime('1796362319')?.getTime(), 1796362319000);
   assert.equal(parsePlatformTime(''), undefined);
   assert.equal(parsePlatformTime('不是时间'), undefined);
 });

@@ -26,10 +26,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -42,6 +42,13 @@ jobs:
 
       - name: Test
         run: npm test
+
+      # 平台返回的是北京时间墙钟，用例必须在非 +08:00 时区下也成立
+      - name: Test under UTC
+        if: matrix.os == 'ubuntu-latest'
+        run: npm test
+        env:
+          TZ: UTC
 
       # 注入脚本是入库产物，确认它和源码一致（避免改了 src 忘记重新构建）
       - name: Check collector bundle is up to date
