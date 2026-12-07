@@ -32,6 +32,7 @@
     "probe": "node src/cli.ts probe",
     "build": "tsc -p tsconfig.json && npm run build:collector",
     "build:collector": "tsc -p tsconfig.collector.json && node scripts/collector-bundle.mjs",
+    "check:collector": "node scripts/check-collector.mjs",
     "smoke:collector": "node scripts/smoke-collector.mjs",
     "smoke:setup": "node scripts/smoke-setup.mjs",
     "smoke:browser": "node scripts/smoke-browser-login.mjs",

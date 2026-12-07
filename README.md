@@ -385,6 +385,7 @@ npm run typecheck        # 服务端 + 采集器两套类型检查
 npm test                 # node:test
 npm run demo             # 用演示数据看输出
 npm run build:collector  # 重新生成 dist/young-collector.js
+npm run check:collector  # 校验入库的注入脚本与源码是否一致（不写入工作区）
 npm run smoke:collector  # 用本地 token 模拟 WebView 跑一遍注入脚本
 npm run smoke:browser    # 自检「浏览器 → CDP → 取 token」链路（不需要账号）
 npm run smoke:setup      # 自检本机表单配置流程（会真登录一次）

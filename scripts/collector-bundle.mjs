@@ -7,8 +7,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const BUILD_DIR = '.build/collector';
-const OUT_FILE = 'dist/young-collector.js';
+// 允许覆盖输入/输出，供 check-collector.mjs 在临时目录里重建后比对
+const BUILD_DIR = process.env.COLLECTOR_SRC ?? '.build/collector';
+const OUT_FILE = process.env.COLLECTOR_OUT ?? 'dist/young-collector.js';
 
 // 依赖顺序：被依赖的在前（拓扑序，人工维护；改了 import 要同步这里）
 const ORDER = [

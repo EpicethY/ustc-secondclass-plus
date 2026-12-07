@@ -52,7 +52,4 @@ jobs:
 
       # 注入脚本是入库产物，确认它和源码一致（避免改了 src 忘记重新构建）
       - name: Check collector bundle is up to date
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          npm run build:collector
-          git diff --exit-code -- dist/young-collector.js
+        run: npm run check:collector
