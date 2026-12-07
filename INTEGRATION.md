@@ -10,11 +10,17 @@
 
 手机端推荐 A：**不需要密码、不需要服务器、不扩大信任边界**，和你现有的「本地存密码 + WebView 自动填充」架构完全兼容——实际上你连自动填充都不用改，只是登录后多注入一段脚本。
 
+> **为什么手机端不做「本地服务」**：本项目主体是 Node 程序（`node:http` / `node:fs` / CDP 登录），
+> 而鸿蒙 App 里没有 Node 运行时，ArkTS 也没有直接求值任意 JS 的通用能力（页面 JS 只能在 WebView 里跑）。
+> 用 `@ohos.net.socket` 手写一个 HTTP 端口技术上可行，但那样采集逻辑得用 ArkTS 重写一遍（双份维护），
+> 而收益只有「让别的 App 来连」。所以手机端的正解是 A：脚本直接跑在 WebView 的页面里，
+> 逻辑与 CLI/服务端**同源**（共用 `src/core/classify.ts`），平台改版只改一处。
+
 ---
 
 ## A. WebView 注入脚本
 
-产物：`dist/young-collector.js`（24 KB，单文件、无依赖、无密码逻辑）。
+产物：`dist/young-collector.js`（24 KB，单文件、无第三方依赖、无密码逻辑）。
 
 ### 原理
 
