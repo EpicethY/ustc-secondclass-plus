@@ -45,7 +45,10 @@
 前置：Node.js ≥ 22.18（本项目直接运行 TypeScript，无需打包机；`node -v` 检查）。
 
 ```bash
-git clone https://git.ustc.edu.cn/epicethy/secondclass-plus.git SecondClass+
+# 两个地址内容一致，任选其一（校内用 git.ustc 更快）
+git clone https://github.com/EpicethY/ustc-secondclass-plus.git SecondClass+
+# git clone https://git.ustc.edu.cn/epicethy/secondclass-plus.git SecondClass+
+
 cd SecondClass+
 npm run login      # ① 用本机浏览器打开学校登录页，登录后自动取回 token
 npm run summary    # ② 看结果（终端里直接打印各模块学时）
