@@ -3,7 +3,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { displayWidth } from '../src/cli.ts';
+import { displayWidth } from '../src/term.ts';
 
 test('displayWidth：ASCII 每字符 1 列', () => {
   assert.equal(displayWidth('abc'), 3);

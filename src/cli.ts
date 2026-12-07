@@ -13,6 +13,7 @@ import { dirname, resolve } from 'node:path';
 import type { Server } from 'node:http';
 import { loadConfig, ConfigError, type Config } from './config.ts';
 import { createLogger, type Logger } from './logger.ts';
+import { displayWidth } from './term.ts';
 import { CreditService } from './service.ts';
 import { formatSummaryText, formatSummaryCompact, type CreditSummary } from './model/credits.ts';
 import { toApiPayload, serve } from './api/server.ts';
@@ -255,25 +256,6 @@ async function runPasswordLogin(config: Config, log: Logger): Promise<number> {
   return 0;
 }
 
-/** 终端显示宽度：CJK 全角字符占 2 列，用于把提示行擦干净。 */
-export function displayWidth(text: string): number {
-  let width = 0;
-  for (const ch of text) {
-    const code = ch.codePointAt(0) ?? 0;
-    const wide =
-      (code >= 0x1100 && code <= 0x115f) ||
-      (code >= 0x2e80 && code <= 0xa4cf) ||
-      (code >= 0xac00 && code <= 0xd7a3) ||
-      (code >= 0xf900 && code <= 0xfaff) ||
-      (code >= 0xfe30 && code <= 0xfe4f) ||
-      (code >= 0xff00 && code <= 0xff60) ||
-      (code >= 0xffe0 && code <= 0xffe6) ||
-      code >= 0x20000;
-    width += wide ? 2 : 1;
-  }
-  return width;
-}
-
 /** 取数期间的进度提示（写 stderr，不污染 stdout 里的数据）。 */
 function startProgress(message: string): { done: () => void } {
   const tty = Boolean(process.stderr.isTTY);
@@ -320,11 +302,16 @@ function reportError(error: unknown): number {
   return 1;
 }
 
-main()
-  .then((code) => {
-    if (code >= 0) process.exitCode = code;
-  })
-  .catch((error) => {
-    console.error('✖ 未捕获错误：' + (error instanceof Error ? error.stack : String(error)));
-    process.exitCode = 1;
-  });
+// 只在直接运行时执行；被 import（如单测）时保持安静
+const isDirectRun = (import.meta as { main?: boolean }).main ?? Boolean(process.argv[1]?.match(/cli\.(ts|js)$/));
+
+if (isDirectRun) {
+  main()
+    .then((code) => {
+      if (code >= 0) process.exitCode = code;
+    })
+    .catch((error) => {
+      console.error('✖ 未捕获错误：' + (error instanceof Error ? error.stack : String(error)));
+      process.exitCode = 1;
+    });
+}
