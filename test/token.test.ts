@@ -13,6 +13,8 @@ import {
   saveStoredToken,
 } from '../src/setup/token-store.ts';
 import { findBrowsers, SCAN_STORAGE_SCRIPT } from '../src/setup/browser-login.ts';
+import { SessionManager } from '../src/auth/index.ts';
+import { createLogger } from '../src/logger.ts';
 
 function jwt(payload: Record<string, unknown>): string {
   const b64 = (o: unknown) =>
@@ -88,4 +90,20 @@ test('页面扫描脚本：没有 token 时返回空串', () => {
   const empty = { length: 0, key: () => null, getItem: () => null };
   const run = new Function('window', `return ${SCAN_STORAGE_SCRIPT}`) as (w: unknown) => string;
   assert.equal(run({ localStorage: empty, sessionStorage: empty }), '');
+});
+
+test('token 过期时会话直接提示重新登录，不发请求', async () => {
+  const config = {
+    auth: { mode: 'token', token: jwt({ username: 'PB1', exp: Math.floor(Date.now() / 1000) - 60 }) },
+    authSource: 'token-file',
+    tokenExpired: true,
+    server: { host: '127.0.0.1', port: 0 },
+    cacheTtlMs: 0,
+    totalMode: 'lifetime',
+    logLevel: 'error',
+    baseUrl: 'https://young.ustc.edu.cn',
+    verifyPublicity: true,
+  } as unknown as Parameters<typeof SessionManager>[0]['config'];
+  const session = new SessionManager({ config, log: createLogger('error'), useCache: false });
+  await assert.rejects(session.refresh(), /过期|重新登录/);
 });
