@@ -31,12 +31,14 @@
 - `已报名但未结束 0` —— 报名了但项目还没结束，**不计入总**，只是提示；
 - `总 21` —— 从第一学年到当前学年「已发放 + 公示中」。
 
-## 三种用法
+## 四种用法
 
-1. **当服务跑**：`npm start`，别的应用（小程序、桌面小组件、日程/笔记类 App）直接
-   `GET /api/v1/summary` 或 `/api/v1/summary.txt`。
-2. **当命令行用**：`npm run summary` 在终端里看，或写进 shell 提示符、状态栏脚本。
-3. **当库用**：`import { CreditService } from 'secondclass-plus'`，在你自己的 Node 项目里调用。
+1. **注入到 App 的 WebView（手机端，推荐）**：把 `dist/young-collector.js` 注入已登录的
+   青春科大页面，直接拿到 JSON —— **不需要密码、不需要服务器**，见 [INTEGRATION.md](INTEGRATION.md)。
+2. **当服务跑**：`npm start`，别的应用（小程序、桌面小组件、日程/笔记类 App）直接
+   `GET /api/v1/data`、`/api/v1/summary` 或 `/api/v1/summary.txt`。
+3. **当命令行用**：`npm run summary` 在终端里看，或写进 shell 提示符、状态栏脚本。
+4. **当库用**：`import { CreditService } from 'secondclass-plus'`，在你自己的 Node 项目里调用。
 
 ## 快速开始
 
@@ -296,8 +298,12 @@ src/
   cli.ts            命令行：summary / serve / probe / logout
   config.ts         .env → 强类型配置，启动即校验
   env.ts            零依赖 .env 解析
-  service.ts        登录 + 抓取 + 归类（状态码 → 展示口径）+ 缓存
+  service.ts        登录 + 抓取 + 归类 + 缓存（服务端）
   demo.ts           演示数据（无凭据也能跑通）
+  core/
+    classify.ts     纯逻辑：状态归类、时间解析、公示名单判定（两端共用）
+  collector/
+    index.ts        WebView 注入版采集器（不需要密码/服务器）
   http/
     client.ts       Cookie 感知的 HTTP 客户端（手动跟随 CAS 重定向）
     cookie-jar.ts   最小 Cookie Jar
@@ -311,17 +317,26 @@ src/
     credits.ts      领域模型与展示格式（纯函数，好测）
   api/
     server.ts       node:http 路由，零依赖
+dist/
+  young-collector.js 注入脚本产物（已入库，直接给 App 用）
+scripts/
+  collector-bundle.mjs  tsc 产物 → 单文件 IIFE
+  smoke-collector.mjs   在 Node 里模拟 WebView 跑一遍
 test/
-  credits.test.ts   展示格式与合计口径
-  platform.test.ts  状态归类、时间解析、CAS 密码加密
+  credits.test.ts     展示格式与合计口径
+  platform.test.ts    状态归类、时间解析、CAS 密码加密
+  collector.test.ts   token 识别、未登录降级
+INTEGRATION.md        三种接入方式与 ArkTS 示例
 ```
 
 ## 开发
 
 ```bash
-npm run typecheck   # 类型检查
-npm test            # node:test
-npm run demo        # 用演示数据看输出
+npm run typecheck        # 服务端 + 采集器两套类型检查
+npm test                 # node:test
+npm run demo             # 用演示数据看输出
+npm run build:collector  # 重新生成 dist/young-collector.js
+npm run smoke:collector  # 用本地 token 模拟 WebView 跑一遍注入脚本
 ```
 
 项目是零运行时依赖的（只用 Node 内置模块），devDependencies 只有 `typescript`

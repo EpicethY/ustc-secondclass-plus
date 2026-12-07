@@ -1,6 +1,10 @@
 node_modules/
-dist/
+dist/*
+.build/
 .npm-cache/
+
+# 注入脚本是直接交付给 App 的产物，需要入库
+!dist/young-collector.js
 
 # 凭据与缓存：绝不入库
 .env

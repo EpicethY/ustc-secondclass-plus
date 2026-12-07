@@ -21,8 +21,10 @@
     "summary": "node src/cli.ts summary",
     "demo": "node src/cli.ts summary --demo",
     "probe": "node src/cli.ts probe",
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json && npm run build:collector",
+    "build:collector": "tsc -p tsconfig.collector.json && node scripts/collector-bundle.mjs",
+    "smoke:collector": "node scripts/smoke-collector.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.collector.json --noEmit",
     "test": "node --test test/*.test.ts"
   },
   "keywords": [
