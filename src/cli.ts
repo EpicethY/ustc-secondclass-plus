@@ -208,9 +208,7 @@ async function main(): Promise<number> {
     }
   }
 
-  const progress = startProgress(
-    '正在获取学时（首次运行需要补项目详情与公示名单，通常 10–30 秒；之后有缓存会快很多）…',
-  );
+  const progress = startProgress('正在获取学时（首次较慢，约 10–30 秒；之后有缓存）…');
   try {
     const summary = await service.getSummary({ refresh: flags.refresh });
     progress.done();
@@ -257,6 +255,25 @@ async function runPasswordLogin(config: Config, log: Logger): Promise<number> {
   return 0;
 }
 
+/** 终端显示宽度：CJK 全角字符占 2 列，用于把提示行擦干净。 */
+export function displayWidth(text: string): number {
+  let width = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    const wide =
+      (code >= 0x1100 && code <= 0x115f) ||
+      (code >= 0x2e80 && code <= 0xa4cf) ||
+      (code >= 0xac00 && code <= 0xd7a3) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0xfe30 && code <= 0xfe4f) ||
+      (code >= 0xff00 && code <= 0xff60) ||
+      (code >= 0xffe0 && code <= 0xffe6) ||
+      code >= 0x20000;
+    width += wide ? 2 : 1;
+  }
+  return width;
+}
+
 /** 取数期间的进度提示（写 stderr，不污染 stdout 里的数据）。 */
 function startProgress(message: string): { done: () => void } {
   const tty = Boolean(process.stderr.isTTY);
@@ -265,17 +282,26 @@ function startProgress(message: string): { done: () => void } {
     process.stderr.write(`${message}\n`);
     return { done: () => {} };
   }
-  const started = `${message} `;
-  process.stderr.write(started);
+
+  let widest = 0;
+  const render = (text: string) => {
+    const width = displayWidth(text);
+    widest = Math.max(widest, width);
+    process.stderr.write(`\r${text}${' '.repeat(Math.max(0, widest - width))}`);
+  };
+
+  render(`${message} `);
   const timer = setInterval(() => {
     const seconds = Math.round((Date.now() - startedAt) / 1000);
-    process.stderr.write(`\r${started}已等待 ${seconds}s `);
+    render(`${message} 已等待 ${seconds}s `);
   }, 1000);
   timer.unref?.();
+
   return {
     done: () => {
       clearInterval(timer);
-      process.stderr.write(`\r${' '.repeat(started.length + 16)}\r`);
+      // 按显示宽度清整行（\x1b[2K 不一定所有终端都开）
+      process.stderr.write(`\r${' '.repeat(widest + 1)}\r`);
     },
   };
 }
