@@ -1,5 +1,8 @@
 # SecondClass+
 
+[![CI](https://github.com/EpicethY/ustc-secondclass-plus/actions/workflows/ci.yml/badge.svg)](https://github.com/EpicethY/ustc-secondclass-plus/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 > 让青春科大（young.ustc.edu.cn）的二课学时「一次看全」。
 > 后端服务 + 命令行 + 可复用库，其他项目一个 GET 就能拿到完整学时视图。
 
