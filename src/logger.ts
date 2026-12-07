@@ -18,7 +18,8 @@ export function createLogger(level: LogLevel = 'info', scope?: string): Logger {
     if (ORDER[lvl] < min) return;
     const prefix = scope ? `[${scope}]` : '';
     const line = `${new Date().toISOString()} ${lvl.toUpperCase().padEnd(5)} ${prefix} ${msg}`;
-    const stream = lvl === 'error' || lvl === 'warn' ? process.stderr : process.stdout;
+    // 日志一律走 stderr：stdout 只留给数据本身，`--json` 重定向到文件时才不会被污染
+    const stream = process.stderr;
     if (extra === undefined) stream.write(line + '\n');
     else stream.write(line + ' ' + safeJson(extra) + '\n');
   };

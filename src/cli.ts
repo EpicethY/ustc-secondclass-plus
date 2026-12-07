@@ -208,8 +208,12 @@ async function main(): Promise<number> {
     }
   }
 
+  const progress = startProgress(
+    '正在获取学时（首次运行需要补项目详情与公示名单，通常 10–30 秒；之后有缓存会快很多）…',
+  );
   try {
     const summary = await service.getSummary({ refresh: flags.refresh });
+    progress.done();
     if (flags.json || flags.data) {
       printJson(summary, flags);
     } else {
@@ -218,6 +222,7 @@ async function main(): Promise<number> {
     }
     return 0;
   } catch (error) {
+    progress.done();
     return reportError(error);
   }
 }
@@ -250,6 +255,29 @@ async function runPasswordLogin(config: Config, log: Logger): Promise<number> {
   }
   console.log(`✔ 已保存 ${result} 的凭据，之后直接 npm run summary 即可。`);
   return 0;
+}
+
+/** 取数期间的进度提示（写 stderr，不污染 stdout 里的数据）。 */
+function startProgress(message: string): { done: () => void } {
+  const tty = Boolean(process.stderr.isTTY);
+  const startedAt = Date.now();
+  if (!tty) {
+    process.stderr.write(`${message}\n`);
+    return { done: () => {} };
+  }
+  const started = `${message} `;
+  process.stderr.write(started);
+  const timer = setInterval(() => {
+    const seconds = Math.round((Date.now() - startedAt) / 1000);
+    process.stderr.write(`\r${started}已等待 ${seconds}s `);
+  }, 1000);
+  timer.unref?.();
+  return {
+    done: () => {
+      clearInterval(timer);
+      process.stderr.write(`\r${' '.repeat(started.length + 16)}\r`);
+    },
+  };
 }
 
 function reportError(error: unknown): number {
