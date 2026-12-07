@@ -47,7 +47,19 @@
 ```bash
 git clone https://git.ustc.edu.cn/epicethy/secondclass-plus.git SecondClass+
 cd SecondClass+
-npm run login      # 用本机浏览器打开学校登录页，登录后自动取回 token
+npm run login      # ① 用本机浏览器打开学校登录页，登录后自动取回 token
+npm run summary    # ② 看结果（终端里直接打印各模块学时）
+```
+
+`npm run summary` 的输出长这样：
+
+```
+德：本学年 12.5（+0）| 已报名但未结束 0 | 总 12.5
+智：本学年 19.5（+4）| 已报名但未结束 1 | 总 23.5
+体：本学年 12（+2）| 已报名但未结束 0 | 总 14
+美：本学年 13.5（+2.5）| 已报名但未结束 0 | 总 16
+劳：本学年 0（+3）| 已报名但未结束 0 | 总 3
+总学时：69（其中公示中 11.5）（已发放 57.5，本学年 57.5）
 ```
 
 `npm run login` 的做法是「借你本机已有的浏览器，不碰密码」：

@@ -92,6 +92,27 @@ test('页面扫描脚本：没有 token 时返回空串', () => {
   assert.equal(run({ localStorage: empty, sessionStorage: empty }), '');
 });
 
+test('token 模式必须从 JWT 载荷解出学号（否则成绩单接口会拒绝）', async () => {
+  const token = jwt({ username: 'PB21000000', exp: Math.floor(Date.now() / 1000) + 3600 });
+  const config = {
+    auth: { mode: 'token', token },
+    authSource: 'file',
+    tokenExpired: false,
+    server: { host: '127.0.0.1', port: 0 },
+    cacheTtlMs: 0,
+    totalMode: 'lifetime',
+    logLevel: 'error',
+    baseUrl: 'https://young.ustc.edu.cn',
+    verifyPublicity: true,
+  } as unknown as Parameters<typeof SessionManager>[0]['config'];
+  const session = new SessionManager({ config, log: createLogger('error'), useCache: false });
+  const fresh = await session.refresh();
+  assert.equal(fresh.username, 'PB21000000');
+  assert.equal((fresh.userInfo as Record<string, unknown>).username, 'PB21000000');
+  const info = await session.userInfo();
+  assert.equal(info.username, 'PB21000000');
+});
+
 test('token 过期时会话直接提示重新登录，不发请求', async () => {
   const config = {
     auth: { mode: 'token', token: jwt({ username: 'PB1', exp: Math.floor(Date.now() / 1000) - 60 }) },

@@ -16,6 +16,7 @@ import type { Logger } from '../logger.ts';
 import { API_PREFIX, ENDPOINTS } from '../youth/endpoints.ts';
 import type { YouthUserInfo } from '../youth/client.ts';
 import { CasLoginError, casServiceUrl, loginViaCas } from './cas.ts';
+import { parseTokenClaims } from '../core/classify.ts';
 
 export type LoginMethod = 'token' | 'cas' | 'cookie';
 
@@ -134,12 +135,20 @@ export class SessionManager {
     }
 
     if (auth.mode === 'token' && auth.token) {
-      this.log?.info('使用 .env 中的 YOUTH_TOKEN');
+      this.log?.info('使用 token 直接鉴权');
+      // 平台的成绩单/报名接口必须带 userId，否则会返回「仅可查询本人成绩单信息」。
+      // 没有密码登录时唯一的身份来源就是 JWT 载荷里的 username，这里必须解出来。
+      const claims = parseTokenClaims(auth.token);
+      const expMs = claims?.exp ? claims.exp * 1000 : undefined;
+      const ttl = expMs ? Math.max(0, Math.min(DEFAULT_TTL_MS, expMs - Date.now())) : DEFAULT_TTL_MS;
       const session: Session = {
         token: auth.token,
         method: 'token',
+        ...(claims?.username
+          ? { username: claims.username, userInfo: { username: claims.username } }
+          : {}),
         acquiredAt: Date.now(),
-        expiresAt: Date.now() + DEFAULT_TTL_MS,
+        expiresAt: Date.now() + ttl,
       };
       this.save(session);
       return session;
