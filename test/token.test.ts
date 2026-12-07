@@ -12,7 +12,7 @@ import {
   loadStoredToken,
   saveStoredToken,
 } from '../src/setup/token-store.ts';
-import { findBrowsers } from '../src/setup/browser-login.ts';
+import { findBrowsers, SCAN_STORAGE_SCRIPT } from '../src/setup/browser-login.ts';
 
 function jwt(payload: Record<string, unknown>): string {
   const b64 = (o: unknown) =>
@@ -63,4 +63,29 @@ test('findBrowsers 返回数组（无浏览器时为空，不抛错）', () => {
   const list = findBrowsers();
   assert.ok(Array.isArray(list));
   for (const p of list) assert.ok(fs.existsSync(p));
+});
+
+test('页面扫描脚本：能从包装过的 JSON 里抽出 JWT（localStorage 与 sessionStorage）', () => {
+  const token = jwt({ username: 'PB21000000', exp: Math.floor(Date.now() / 1000) + 3600 });
+  const store = (entries: Record<string, string>) => ({
+    length: Object.keys(entries).length,
+    key: (i: number) => Object.keys(entries)[i] ?? null,
+    getItem: (k: string) => entries[k] ?? null,
+  });
+  const window = {
+    localStorage: store({
+      ACCESS_TOKEN__: JSON.stringify({ value: token, expire: Date.now() + 1000 }),
+      OTHER: 'not a token',
+    }),
+    sessionStorage: store({ SESSION_TOKEN__: `{"value":"${token}","expire":123}` }),
+  };
+  const run = new Function('window', `return ${SCAN_STORAGE_SCRIPT}`) as (w: unknown) => string;
+  const found = run(window).split('\n').filter(Boolean);
+  assert.deepEqual(found, [token], '两个 storage 里的同一 token 应去重为一条');
+});
+
+test('页面扫描脚本：没有 token 时返回空串', () => {
+  const empty = { length: 0, key: () => null, getItem: () => null };
+  const run = new Function('window', `return ${SCAN_STORAGE_SCRIPT}`) as (w: unknown) => string;
+  assert.equal(run({ localStorage: empty, sessionStorage: empty }), '');
 });

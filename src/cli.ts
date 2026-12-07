@@ -121,9 +121,13 @@ async function main(): Promise<number> {
         baseUrl: config.baseUrl,
         log,
         onReady: ({ browser }) => {
-          console.log(`\n已用 ${browser.slice(0, 0)}浏览器打开学校统一身份认证页。`);
+          const name = browser.split(/[\\/]/).pop() ?? '浏览器';
+          console.log(`\n已用 ${name} 打开学校统一身份认证页（临时配置，不影响你日常浏览器的登录状态）。`);
           console.log('请在那个窗口里完成登录（含可能的二次验证），本命令会自动取回 token 并关闭窗口。');
           console.log('（若窗口没有出现，请检查是否被安全软件拦截）\n');
+        },
+        onWait: (seconds) => {
+          console.log(`  …仍在等待登录（已 ${seconds} 秒），登录成功后会立刻保存，无需手动操作`);
         },
       });
       saveStoredToken({

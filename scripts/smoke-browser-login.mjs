@@ -17,8 +17,9 @@ const fakeToken = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ username: 'PB210
 
 const html = `<!doctype html><meta charset="utf-8"><title>fake cas</title>
 <script>
-  localStorage.setItem('ACCESS_TOKEN__', ${JSON.stringify(fakeToken)});
-  localStorage.setItem('USERNAME__', 'PB21000000');
+  // 模拟平台 storage 包装层：值不是裸 JWT，而是 {"value":"eyJ…","expire":…}
+  localStorage.setItem('ACCESS_TOKEN__', JSON.stringify({ value: ${JSON.stringify(fakeToken)}, expire: Date.now() + 604800000 }));
+  sessionStorage.setItem('SESSION_TOKEN__', JSON.stringify({ value: ${JSON.stringify(fakeToken)}, expire: Date.now() + 604800000 }));
 </script>
 <h1>模拟登录页</h1>`;
 

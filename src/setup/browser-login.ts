@@ -31,6 +31,8 @@ export interface BrowserLoginOptions {
   log?: Logger;
   /** 浏览器启动并打开页面后回调（CLI 用来提示用户） */
   onReady?: (info: { browser: string; debugPort: number }) => void;
+  /** 等待登录期间的进度回调（秒） */
+  onWait?: (seconds: number) => void;
 }
 
 export interface BrowserLoginResult {
@@ -81,20 +83,32 @@ export function findBrowsers(): string[] {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** 在页面里扫描 localStorage，收集形如 JWT 的值。 */
-const SCAN_LOCALSTORAGE = `(() => {
-  const out = [];
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (!key) continue;
-      const value = localStorage.getItem(key);
-      if (typeof value === 'string' && value.length > 40 && value.startsWith('eyJ') && value.split('.').length === 3) {
-        out.push(value);
+/**
+ * 在页面里扫描 localStorage / sessionStorage，抽取所有 JWT。
+ *
+ * 注意：平台的存储层会给值套一层 JSON（如 {"value":"eyJ…","expire":…}），
+ * 所以不能判断「值以 eyJ 开头」，必须在字符串里正则匹配。
+ */
+export const SCAN_STORAGE_SCRIPT = `(() => {
+  const hits = [];
+  const re = /eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+/g;
+  const scan = (store) => {
+    try {
+      if (!store) return;
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i);
+        if (!key) continue;
+        const value = store.getItem(key);
+        if (typeof value !== 'string') continue;
+        let m;
+        re.lastIndex = 0;
+        while ((m = re.exec(value)) !== null) hits.push(m[0]);
       }
-    }
-  } catch (e) {}
-  return out.join('\\n');
+    } catch (e) {}
+  };
+  scan(window.localStorage);
+  scan(window.sessionStorage);
+  return Array.from(new Set(hits)).join('\\n');
 })()`;
 
 const READ_HOST = 'location.host';
@@ -195,7 +209,7 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
   const casBase = (options.casBase ?? 'https://id.ustc.edu.cn').replace(/\/+$/, '');
   const service = `${base}/login/sc-wisdom-group-learning/`;
   const loginUrl = `${casBase}/cas/login?service=${encodeURIComponent(service)}`;
-  const timeoutMs = options.timeoutMs ?? 5 * 60 * 1000;
+  const timeoutMs = options.timeoutMs ?? 10 * 60 * 1000;
   const log = options.log;
 
   const browsers = findBrowsers();
@@ -279,8 +293,11 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
     options.onReady?.({ browser, debugPort });
 
     const deadline = Date.now() + timeoutMs;
+    const startedAt = Date.now();
     while (Date.now() < deadline) {
       await sleep(1000);
+      const elapsed = Math.round((Date.now() - startedAt) / 1000);
+      if (elapsed % 5 === 0) options.onWait?.(elapsed);
       if (child && child.exitCode !== null) {
         throw new BrowserLoginError(
           '浏览器启动后立刻退出（可能被安全软件、组策略或企业策略拦截了调试端口）',
@@ -335,7 +352,7 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
       let tokens = '';
       try {
         const res = await cdp.send<{ result?: { value?: string } }>('Runtime.evaluate', {
-          expression: SCAN_LOCALSTORAGE,
+          expression: SCAN_STORAGE_SCRIPT,
           returnByValue: true,
         });
         tokens = res.result?.value ?? '';
@@ -362,7 +379,7 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
         browser,
       };
     }
-    throw new BrowserLoginError('等待登录超时（5 分钟）。可以再试一次，或改用 --password 模式', 'timeout');
+    throw new BrowserLoginError('等待登录超时。可以再试一次，或改用 --password 模式', 'timeout');
   } finally {
     cdp?.close();
     if (child && child.pid) {
