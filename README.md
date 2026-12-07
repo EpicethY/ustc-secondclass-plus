@@ -332,7 +332,7 @@ npm run probe    # 抓取各接口原始响应，存到 .secondclass/probe-*.jso
 src/
   cli.ts            命令行：summary / serve / probe / logout
   config.ts         .env → 强类型配置，启动即校验
-  env.ts            零依赖 .env 解析
+  env.ts            零第三方依赖的 .env 解析
   service.ts        登录 + 抓取 + 归类 + 缓存（服务端）
   demo.ts           演示数据（无凭据也能跑通）
   core/
@@ -351,9 +351,9 @@ src/
   model/
     credits.ts      领域模型与展示格式（纯函数，好测）
   api/
-    server.ts       node:http 路由，零依赖
+    server.ts       node:http 路由，零第三方依赖
   setup/
-    browser-login.ts  用本机 Edge/Chrome 登录并取回 token（CDP，零依赖）
+    browser-login.ts  用本机 Edge/Chrome 登录并取回 token（CDP，零第三方依赖）
     token-store.ts    token 本地存储与过期判定
     credentials.ts    账号密码兜底存储
     page.ts           本机表单页（--password 模式）
@@ -384,7 +384,7 @@ npm run smoke:browser    # 自检「浏览器 → CDP → 取 token」链路（�
 npm run smoke:setup      # 自检本机表单配置流程（会真登录一次）
 ```
 
-项目是零运行时依赖的（只用 Node 内置模块），devDependencies 只有 `typescript`
+项目没有任何第三方**运行时**依赖（只用 Node 内置模块，需要 Node.js ≥ 22.18），devDependencies 只有 `typescript`
 和 `@types/node`，方便别人 fork 后直接改。
 
 ## 已知限制
