@@ -43,7 +43,7 @@
 前置：Node.js ≥ 22.18（本项目直接运行 TypeScript，无需打包机；`node -v` 检查）。
 
 ```bash
-git clone <repo> SecondClass+
+git clone https://git.ustc.edu.cn/epicethy/secondclass-plus.git SecondClass+
 cd SecondClass+
 cp .env.example .env
 # 编辑 .env，至少填写 YOUTH_USERNAME / YOUTH_PASSWORD
@@ -171,9 +171,10 @@ curl -H "Authorization: Bearer $API_TOKEN" \
 ### 1. 任意客户端（HTTP）
 
 ```ts
+// 服务部署在本机时用 127.0.0.1:8787，部署在别处就换成你的地址
 // 建议客户端缓存 5~10 分钟，别每次打开页面都打服务端
-const res = await fetch('https://your-host/api/v1/data', {
-  headers: { Authorization: `Bearer ${API_TOKEN}` },
+const res = await fetch('http://127.0.0.1:8787/api/v1/data', {
+  headers: { Authorization: `Bearer ${API_TOKEN}` }, // 未设置 API_TOKEN 时可省略
 });
 const data = await res.json();
 console.log(data.totals.total);        // 只要数据，自己排版
