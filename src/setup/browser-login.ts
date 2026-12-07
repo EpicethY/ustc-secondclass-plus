@@ -224,6 +224,8 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
 
   let child: ChildProcess | undefined;
   let cdp: CdpSession | undefined;
+  // 是否已经停在青春科大页面上（用于超时后给出更准的提示）
+  let reachedSite = false;
   let profile = '';
   let debugPort = 0;
 
@@ -347,6 +349,7 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
       }
 
       if (!hosts.some((h) => host === h || host.endsWith('.' + h) || host.includes(h))) continue;
+      reachedSite = true;
       log?.debug(`当前页 host=${host}，开始读取 localStorage`);
 
       let tokens = '';
@@ -379,7 +382,12 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
         browser,
       };
     }
-    throw new BrowserLoginError('等待登录超时。可以再试一次，或改用 --password 模式', 'timeout');
+    throw new BrowserLoginError(
+      reachedSite
+        ? '已经打开青春科大页面，但页面存储里找不到登录 token（平台可能改版了）。请改用 --password 模式'
+        : '等待登录超时，页面没有跳到青春科大。可以再试一次，或改用 --password 模式',
+      'timeout',
+    );
   } finally {
     cdp?.close();
     if (child && child.pid) {
