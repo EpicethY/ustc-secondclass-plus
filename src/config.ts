@@ -146,7 +146,7 @@ export function loadConfig(options: { envPath?: string; requireAuth?: boolean } 
     ...(tokenExpired === undefined ? {} : { tokenExpired }),
     server: {
       host: str('HOST') ?? '0.0.0.0',
-      port: int('PORT', 8787, 1, 65535),
+      port: int('PORT', 48231, 1, 65535),
       ...(str('API_TOKEN') === undefined ? {} : { apiToken: str('API_TOKEN') }),
     },
     cacheTtlMs: int('CACHE_TTL_SECONDS', 600, 0, 86_400) * 1000,

@@ -151,7 +151,7 @@ this.controller.runJavaScript(`window.SecondClassPlus.collectJson().then(j => wi
 
 ```bash
 npm run login             # 首次：浏览器里填一次学号密码，存到本机
-npm start                 # http://127.0.0.1:8787
+npm start                 # http://127.0.0.1:48231
 ```
 
 不需要手动写 `.env`：`npm run login` 会起一个只监听 `127.0.0.1` 的临时页面
@@ -159,8 +159,8 @@ npm start                 # http://127.0.0.1:8787
 然后命令自动退出。之后 `npm start` 直接可用。
 
 ```bash
-curl http://127.0.0.1:8787/api/v1/data      # 纯数据
-curl http://127.0.0.1:8787/api/v1/summary.txt
+curl http://127.0.0.1:48231/api/v1/data      # 纯数据
+curl http://127.0.0.1:48231/api/v1/summary.txt
 ```
 
 凭据只存在本机，不外发。适合 PC 上的脚本、桌面小组件、自建面板。

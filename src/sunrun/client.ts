@@ -16,7 +16,7 @@ import type { Config } from '../config.ts';
 import { HttpClient } from '../http/client.ts';
 import type { Logger } from '../logger.ts';
 import { loginViaCas } from '../auth/cas.ts';
-import type { SunrunRun } from './convert.ts';
+import { formatSunrunExtra, type SunrunConversion, type SunrunRun } from './convert.ts';
 import { loadStoredToken } from '../setup/token-store.ts';
 
 const TC = 'https://tc.ustc.edu.cn';
@@ -34,6 +34,42 @@ export interface SunrunSnapshot {
   runs: SunrunRun[];
   totalDistanceKm: number;
   studentName?: string;
+  /** 抓取时间（ISO），便于调用方判断新鲜度 */
+  fetchedAt?: string;
+}
+
+/**
+ * 把一次抓取结果整理成稳定的对外结构（HTTP 接口与 summary 共用）。
+ * 纯函数，便于单测。
+ */
+export function buildSunrunPayload(snapshot: SunrunSnapshot, conversion: SunrunConversion) {
+  return {
+    ok: true as const,
+    task: {
+      id: snapshot.taskId ?? null,
+      name: snapshot.taskName ?? null,
+      startDate: snapshot.startDate ?? null,
+      endDate: snapshot.endDate ?? null,
+    },
+    ...(snapshot.studentName ? { student: { name: snapshot.studentName } } : {}),
+    runs: snapshot.runs,
+    totals: {
+      runs: conversion.totalRuns,
+      distanceKm: snapshot.totalDistanceKm,
+      countedRuns: conversion.countedRuns,
+      countedKm: conversion.countedKm,
+    },
+    conversion: {
+      hours: conversion.hours,
+      remainderKm: conversion.remainderKm,
+      kmToNextHour: conversion.kmToNextHour,
+      freeRuns: conversion.freeRuns,
+      kmPerHour: conversion.kmPerHour,
+      rule: `第 ${conversion.freeRuns + 1} 次起，每 ${conversion.kmPerHour} km 记 1 体学时`,
+    },
+    text: formatSunrunExtra(conversion),
+    fetchedAt: snapshot.fetchedAt ?? null,
+  };
 }
 
 export class SunrunError extends Error {
@@ -210,8 +246,25 @@ async function withToken<T>(config: Config, log: Logger | undefined, run: (http:
   return run(http, fresh.token);
 }
 
-/** 拉取逐次跑步记录（学期内）。 */
-export async function fetchSunrun(config: Config, log?: Logger): Promise<SunrunSnapshot> {
+/** 进程内缓存，避免 summary 与 /api/v1/sunrun 轮番重复抓取。 */
+let snapshotCache: { at: number; data: SunrunSnapshot } | undefined;
+
+/** 拉取逐次跑步记录（学期内）。默认 5 分钟内复用上次结果。 */
+export async function fetchSunrun(
+  config: Config,
+  log?: Logger,
+  options: { maxAgeMs?: number; refresh?: boolean } = {},
+): Promise<SunrunSnapshot> {
+  const maxAge = options.maxAgeMs ?? 5 * 60 * 1000;
+  if (!options.refresh && snapshotCache && Date.now() - snapshotCache.at < maxAge) {
+    return snapshotCache.data;
+  }
+  const snapshot = await fetchSunrunUncached(config, log);
+  snapshotCache = { at: Date.now(), data: snapshot };
+  return snapshot;
+}
+
+function fetchSunrunUncached(config: Config, log?: Logger): Promise<SunrunSnapshot> {
   return withToken(config, log, async (http, token) => {
     const tasks = await request({ http, method: 'POST', path: '/sunshine/h5/studentTask/listStudentTask', body: {}, token });
     if (tasks.code === 990002) throw new SunrunError('登录已过期', 'expired');
@@ -254,6 +307,7 @@ export async function fetchSunrun(config: Config, log?: Logger): Promise<SunrunS
       ...(typeof task.endDate === 'string' ? { endDate: task.endDate } : {}),
       runs,
       totalDistanceKm: Number(data.overview?.totalDistance ?? 0) || runs.reduce((s, r) => s + r.distanceKm, 0),
+      fetchedAt: new Date().toISOString(),
     };
   });
 }

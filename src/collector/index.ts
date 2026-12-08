@@ -342,7 +342,7 @@ export async function collectWithCallback(callbackId: string, options: CollectOp
   }
 }
 
-export const version = '0.1.0';
+export const version = '0.2.0';
 
 const api = { version, collect, collectJson, collectWithCallback, findTokenFromStorage };
 host().SecondClassPlus = api;

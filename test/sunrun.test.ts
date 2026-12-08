@@ -106,6 +106,38 @@ test('parseSunrunRecords 容忍多种字段名与包装', () => {
   assert.deepEqual(parseSunrunRecords({}), []);
 });
 
+test('HTTP 接口结构：buildSunrunPayload 给出任务、逐次记录与折算', async () => {
+  const { buildSunrunPayload } = await import('../src/sunrun/client.ts');
+  const runs = [...many(30, 5), run(4.25, '2026-12-01')];
+  const conversion = convertSunrun(runs);
+  const payload = buildSunrunPayload(
+    {
+      taskId: '21',
+      taskName: '示例阳光跑任务',
+      startDate: '2026-09-14',
+      endDate: '2027-01-03',
+      runs,
+      totalDistanceKm: 9.02,
+      fetchedAt: '2026-12-08T10:00:00.000Z',
+    },
+    conversion,
+  );
+
+  assert.equal(payload.ok, true);
+  assert.equal(payload.task.id, '21');
+  assert.equal(payload.totals.runs, 31);
+  assert.equal(payload.totals.countedRuns, 1);
+  assert.equal(payload.totals.countedKm, 4.25);
+  assert.equal(payload.conversion.hours, 1);
+  assert.equal(payload.conversion.remainderKm, 1.25);
+  assert.equal(payload.conversion.freeRuns, 30);
+  assert.equal(payload.conversion.kmPerHour, 3);
+  assert.match(payload.conversion.rule, /第 31 次起/);
+  assert.equal(payload.text, '阳光跑折算 1学时+1.25km');
+  assert.equal(payload.runs.length, 31);
+  assert.ok(JSON.stringify(payload).includes('"fetchedAt"'));
+});
+
 test('展示行追加阳光跑折算，且不改变「总」', () => {
   const conversion = convertSunrun([...many(30, 5), run(4.25)]);
   const summary = buildSummary({

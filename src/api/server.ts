@@ -27,11 +27,13 @@ import {
 } from '../model/credits.ts';
 import { LoginError, SessionManager } from '../auth/index.ts';
 import { YouthApiError } from '../youth/client.ts';
+import { convertSunrun } from '../sunrun/convert.ts';
+import { buildSunrunPayload, fetchSunrun, hasSunrunCredentials, SunrunError } from '../sunrun/client.ts';
 import type { SummaryProvider } from '../demo.ts';
 import { saveStoredCredentials } from '../setup/credentials.ts';
 import { renderSetupPage } from '../setup/page.ts';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 export interface ServerDeps {
   config: Config;
@@ -356,6 +358,47 @@ export function createApiServer(deps: ServerDeps): Server {
         const summary = await service.getSummary({ refresh });
         sendText(res, 200, formatSummaryText(summary) + '\n', cors);
         finish(200);
+        return;
+      }
+
+      if (path === '/api/v1/sunrun') {
+        if (!hasSunrunCredentials(currentConfig)) {
+          sendJson(
+            res,
+            409,
+            {
+              error: {
+                code: 'sunrun_unavailable',
+                message: '没有可用于阳光跑的登录态',
+                hint: '运行 `npm run login`（会顺带保存 CAS 会话 Cookie），或 `npm run login -- --password`',
+              },
+            },
+            cors,
+          );
+          finish(409);
+          return;
+        }
+        try {
+          const snapshot = await fetchSunrun(currentConfig, log, { refresh });
+          const conversion = convertSunrun(snapshot.runs);
+          sendJson(res, 200, buildSunrunPayload(snapshot, conversion), cors);
+          finish(200);
+        } catch (error) {
+          const stage = error instanceof SunrunError ? error.stage : undefined;
+          sendJson(
+            res,
+            502,
+            {
+              error: {
+                code: 'sunrun_error',
+                message: (error as Error).message,
+                ...(stage ? { detail: stage } : {}),
+              },
+            },
+            cors,
+          );
+          finish(502);
+        }
         return;
       }
 

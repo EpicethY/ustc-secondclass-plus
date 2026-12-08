@@ -83,7 +83,7 @@ npm run summary    # ② 看结果（终端里直接打印各模块学时）
 
 ```bash
 npm run summary            # 终端里看结果
-npm start                  # 启动 HTTP 服务，默认 http://127.0.0.1:8787
+npm start                  # 启动 HTTP 服务，默认 http://127.0.0.1:48231
 npm run summary -- --json  # 数据 + 展示文本（结构化）
 npm run summary -- --data  # 只要数据，不带任何格式
 node src/cli.ts summary --demo   # 没有账号也能看效果
@@ -113,7 +113,7 @@ npm run login -- --password   # 打开本机表单页，填学号密码，存 .s
 | `SECONDCLASS_NO_OPEN` | 否 | 设 `1` 时不自动拉起浏览器（远程终端/无界面环境），只打印配置页地址 |
 | `SUNRUN_RUNS` | 否 | 阳光跑记录的本地 JSON 路径；填了就用文件，不再自动抓取 |
 | `SUNRUN_AUTO` | 否 | 是否自动从智慧体测抓取阳光跑记录，默认 `1`（需要学号密码），设 `0` 关闭 |
-| `PORT` | 否 | HTTP 端口，默认 `8787` |
+| `PORT` | 否 | HTTP 端口，默认 `48231` |
 | `API_TOKEN` | 否 | 设置后 `/api/*` 需要 `Authorization: Bearer <token>` |
 | `CACHE_TTL_SECONDS` | 否 | 上游数据缓存，默认 `600` |
 | `ACADEMIC_YEAR` | 否 | 目标学年 `2026-2027`；留空按 9 月 1 日自动推断 |
@@ -134,13 +134,42 @@ npm run login -- --password   # 打开本机表单页，填学号密码，存 .s
 | GET | `/api/v1/summary` | 数据 + 现成展示文本（`?format=data` 等价于 `/api/v1/data`） |
 | GET | `/api/v1/summary.txt` | 纯文本，直接就是上面那几行 |
 | GET | `/api/v1/modules/:code` | 单模块，`:code` 用 `d/z/t/m/l` 或 `德/智/体/美/劳` |
+| GET | `/api/v1/sunrun` | **阳光跑**：任务、逐次记录、折算结果与展示文本（`?refresh=1` 强制刷新） |
 | POST | `/api/v1/refresh` | 强制刷新缓存 |
+
+### `/api/v1/sunrun`
+
+阳光跑也通过上面这些接口的 `modules[].extras` 给出（不单独取也行），但需要逐次记录时用它：
+
+```bash
+curl http://127.0.0.1:48231/api/v1/sunrun
+```
+
+```jsonc
+{
+  "ok": true,
+  "task": { "id": "21", "name": "2026 秋季学期阳光跑", "startDate": "2026-09-14", "endDate": "2027-01-03" },
+  "runs": [{ "date": "2026-12-04", "distanceKm": 3.3 }],
+  "totals": { "runs": 34, "distanceKm": 78.5, "countedRuns": 4, "countedKm": 12.3 },
+  "conversion": {
+    "hours": 4, "remainderKm": 0.3, "kmToNextHour": 2.7,
+    "freeRuns": 30, "kmPerHour": 3, "rule": "第 31 次起，每 3 km 记 1 体学时"
+  },
+  "text": "阳光跑折算 4学时+0.3km",
+  "fetchedAt": "2026-12-08T10:00:00.000Z"
+}
+```
+
+- 需要登录态（浏览器登录存下的 CAS Cookie，或 `--password` 模式）；没有时返回
+  `409 sunrun_unavailable` 并给出提示；
+- 上游异常返回 `502 sunrun_error`，`detail` 里带阶段（`oauth` / `token` / `record` 等）；
+- 5 分钟内复用上次结果，避免轮询打平台。
 
 想要“只有数据、不带任何格式”，用 `/api/v1/data`：
 
 ```bash
 curl -H "Authorization: Bearer $API_TOKEN" \
-     http://127.0.0.1:8787/api/v1/data
+     http://127.0.0.1:48231/api/v1/data
 ```
 
 它返回的就是 `CreditSummary` 本身：
@@ -168,10 +197,10 @@ curl -H "Authorization: Bearer $API_TOKEN" \
 ```
 
 ```bash
-curl http://127.0.0.1:8787/api/v1/summary.txt
+curl http://127.0.0.1:48231/api/v1/summary.txt
 
 curl -H "Authorization: Bearer $API_TOKEN" \
-     "http://127.0.0.1:8787/api/v1/summary"
+     "http://127.0.0.1:48231/api/v1/summary"
 ```
 
 `/api/v1/summary` 的关键字段：
@@ -216,9 +245,9 @@ curl -H "Authorization: Bearer $API_TOKEN" \
 ### 1. 任意客户端（HTTP）
 
 ```ts
-// 服务部署在本机时用 127.0.0.1:8787，部署在别处就换成你的地址
+// 服务部署在本机时用 127.0.0.1:48231，部署在别处就换成你的地址
 // 建议客户端缓存 5~10 分钟，别每次打开页面都打服务端
-const res = await fetch('http://127.0.0.1:8787/api/v1/data', {
+const res = await fetch('http://127.0.0.1:48231/api/v1/data', {
   headers: { Authorization: `Bearer ${API_TOKEN}` }, // 未设置 API_TOKEN 时可省略
 });
 const data = await res.json();
