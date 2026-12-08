@@ -331,12 +331,13 @@ node src/cli.ts summary --json | jq -r .compact
 4. `POST /sunshine/h5/studentTask/listStudentTask` 取任务 →
    `POST /sunshine/h5/studentHome/getRunningRecord`（`period=3` 学期）取逐次记录。
 
-只需要一次登录态，**不需要保存密码**：
+只需要一次登录，**不需要保存密码**：
 
-- 用 `npm run login`（浏览器登录）时，会顺带把统一身份认证的会话 Cookie
-  （`SOURCEID_TGC` / `SESSION`）存进 `.secondclass/token.json`，阳光跑用它做 OAuth；
+- 用 `npm run login` 时，浏览器登录成功后会**顺带走一次阳光跑 OAuth**，直接把 `SPE-TOKEN`
+  存进 `.secondclass/sunrun-cache.json`（推荐，最稳——此刻浏览器里的会话一定有效）；
+  同时也会保存统一身份认证的会话 Cookie 作为兼容路径；
 - 或者用 `npm run login -- --password` 保存密码，程序自己登 CAS；
-- 两者都没有时不会自动抓取，`体` 行尾不显示折算（可用 `--sunrun <file>` 兜底）。
+- 都没有时不会自动抓取，`体` 行尾不显示折算（可用 `--sunrun <file>` 兜底）。
 
 ### 离线兜底
 

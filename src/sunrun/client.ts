@@ -20,9 +20,12 @@ import { formatSunrunExtra, type SunrunConversion, type SunrunRun } from './conv
 import { loadStoredToken } from '../setup/token-store.ts';
 
 const TC = 'https://tc.ustc.edu.cn';
-const DEFAULT_AUTHORIZE =
+/** 阳光跑的 CAS OAuth2 授权地址（登录时可让浏览器直接走这条链）。 */
+export const SUNRUN_AUTHORIZE_URL =
   'https://id.ustc.edu.cn/cas/oauth2.0/authorize?response_type=code&client_id=ZHTZCSXT&redirect_uri=' +
   encodeURIComponent('https://tc.ustc.edu.cn/sunshine/login/ustc/loginRedirect');
+
+const DEFAULT_AUTHORIZE = SUNRUN_AUTHORIZE_URL;
 
 const CACHE_FILE = '.secondclass/sunrun-cache.json';
 
@@ -230,6 +233,30 @@ async function loginSunshine(config: Config, log?: Logger): Promise<CachePayload
   // 保存前把 http 会话留在闭包里没必要，token 自身足够调用后续接口
   saveCache({ token, expiresAt: tokenExpiry(token) });
   return { token, expiresAt: tokenExpiry(token) };
+}
+
+/**
+ * 用浏览器登录时拿到的授权码直接换 SPE-TOKEN 并缓存。
+ *
+ * 为什么需要这个：CAS 会话 Cookie 在服务端复用时不一定被认（浏览器侧的会话可能不可移植），
+ * 而登录那一刻浏览器里的会话一定是有效的——所以在登录流程里顺手把阳光跑也授权掉。
+ */
+export async function exchangeSunrunCode(code: string, log?: Logger): Promise<{ token: string; expiresAt: number }> {
+  const http = new HttpClient();
+  const redirect = await http.request(
+    `${TC}/sunshine/login/ustc/loginRedirect?code=${encodeURIComponent(code)}`,
+    { maxRedirects: 5 },
+  );
+  const inner = /[?/#]code=([0-9a-zA-Z-]{16,})/.exec(redirect.url)?.[1] ?? code;
+  const exchanged = await request({ http, method: 'POST', path: '/sunshine/login/getTokenByCode', body: { code: inner } });
+  const token = typeof exchanged.data === 'string' ? exchanged.data : undefined;
+  if (!token?.startsWith('eyJ')) {
+    throw new SunrunError(`换 token 失败：${exchanged.message ?? exchanged.code ?? '未知错误'}`, 'token');
+  }
+  const expiresAt = tokenExpiry(token);
+  saveCache({ token, expiresAt });
+  log?.debug('阳光跑登录态已缓存');
+  return { token, expiresAt };
 }
 
 async function withToken<T>(config: Config, log: Logger | undefined, run: (http: HttpClient, token: string) => Promise<T>): Promise<T> {

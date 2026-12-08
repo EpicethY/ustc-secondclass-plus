@@ -25,7 +25,7 @@ import { clearStoredCredentials } from './setup/credentials.ts';
 import { clearStoredToken, saveStoredToken } from './setup/token-store.ts';
 import { BrowserLoginError, loginWithBrowser } from './setup/browser-login.ts';
 import { convertSunrun, formatSunrunExtra, parseSunrunRecords } from './sunrun/convert.ts';
-import { fetchSunrun } from './sunrun/client.ts';
+import { exchangeSunrunCode, fetchSunrun, SUNRUN_AUTHORIZE_URL } from './sunrun/client.ts';
 
 interface Flags {
   json: boolean;
@@ -177,6 +177,7 @@ async function main(): Promise<number> {
         onWait: (seconds) => {
           console.log(`  …仍在等待登录（已 ${seconds} 秒），登录成功后会立刻保存，无需手动操作`);
         },
+        ...(config.sunrunAuto ? { sunrunAuthorizeUrl: SUNRUN_AUTHORIZE_URL } : {}),
       });
       saveStoredToken({
         token: result.token,
@@ -191,6 +192,18 @@ async function main(): Promise<number> {
           (left === undefined ? '' : `，约 ${left} 天后过期`) +
           '。之后直接 npm run summary 即可。',
       );
+
+      // 阳光跑：趁浏览器里的 CAS 会话还有效，把授权码换成 SPE-TOKEN 缓存起来
+      if (result.sunrunCode) {
+        try {
+          await exchangeSunrunCode(result.sunrunCode, log);
+          console.log('✔ 阳光跑登录态已准备好（体学时折算会自动带上）');
+        } catch (error) {
+          console.log(`· 阳光跑授权未完成（不影响主流程）：${(error as Error).message}`);
+        }
+      } else if (config.sunrunAuto) {
+        console.log('· 没能顺带拿到阳光跑授权，之后可用 npm run login -- --password 或 --sunrun 文件');
+      }
       return 0;
     } catch (error) {
       if (error instanceof BrowserLoginError) {

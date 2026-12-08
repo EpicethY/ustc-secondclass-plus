@@ -33,6 +33,8 @@ export interface BrowserLoginOptions {
   onReady?: (info: { browser: string; debugPort: number }) => void;
   /** 等待登录期间的进度回调（秒） */
   onWait?: (seconds: number) => void;
+  /** 登录后是否顺带走一次阳光跑 OAuth（填 authorize 地址即启用） */
+  sunrunAuthorizeUrl?: string;
 }
 
 export interface BrowserLoginResult {
@@ -42,6 +44,8 @@ export interface BrowserLoginResult {
   browser: string;
   /** 统一身份认证会话 Cookie（SOURCEID_TGC / SESSION 等），阳光跑抓取复用，无需保存密码 */
   casCookies?: Record<string, string>;
+  /** 登录后顺带走一次阳光跑 OAuth 拿到的授权码（可换 SPE-TOKEN） */
+  sunrunCode?: string;
 }
 
 export class BrowserLoginError extends Error {
@@ -132,6 +136,36 @@ async function readCasCookies(cdp: CdpSession | undefined): Promise<Record<strin
       picked[cookie.name] = cookie.value;
     }
     return Object.keys(picked).length > 0 ? picked : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 登录后（浏览器里 CAS 会话仍然有效）顺带走一次阳光跑 OAuth，抓回授权码。
+ * 拿不到就返回 undefined，不影响主登录流程。
+ */
+async function captureSunrunCode(
+  cdp: CdpSession | undefined,
+  authorizeUrl: string,
+  timeoutMs = 20_000,
+): Promise<string | undefined> {
+  if (!cdp) return undefined;
+  try {
+    await cdp.send('Page.enable');
+    await cdp.send('Page.navigate', { url: authorizeUrl });
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      await sleep(400);
+      const res = await cdp.send<{ result?: { value?: string } }>('Runtime.evaluate', {
+        expression: 'location.href',
+        returnByValue: true,
+      });
+      const href = res.result?.value ?? '';
+      const match = /[?&]code=([0-9a-zA-Z-]{10,})/.exec(href);
+      if (href.includes('/sunshine/login/ustc/loginRedirect') && match) return match[1];
+    }
+    return undefined;
   } catch {
     return undefined;
   }
@@ -402,12 +436,17 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
       // 顺带把统一身份认证会话 Cookie 取出来：阳光跑（tc.ustc.edu.cn）用它做 OAuth，
       // 这样「浏览器登录取 token」的用户不用再保存密码。
       const casCookies = await readCasCookies(cdp);
+      // 更可靠的做法：此刻浏览器里的 CAS 会话一定有效，直接把阳光跑的授权码也拿下来
+      const sunrunCode = options.sunrunAuthorizeUrl
+        ? await captureSunrunCode(cdp, options.sunrunAuthorizeUrl)
+        : undefined;
       return {
         token: best.token,
         ...(best.claims?.username ? { username: best.claims.username } : {}),
         ...(best.claims?.exp ? { expiresAt: best.claims.exp * 1000 } : {}),
         browser,
         ...(casCookies ? { casCookies } : {}),
+        ...(sunrunCode ? { sunrunCode } : {}),
       };
     }
     throw new BrowserLoginError(
