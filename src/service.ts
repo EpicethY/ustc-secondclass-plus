@@ -192,12 +192,6 @@ export class CreditService {
 
     const conversion = convertSunrun(runs);
     const text = formatSunrunExtra(conversion);
-    if (!text) {
-      warnings.push(
-        `阳光跑共 ${conversion.totalRuns} 次，尚未达到第 ${conversion.freeRuns + 1} 次，暂不计体学时。`,
-      );
-      return {};
-    }
     return {
       t: [
         {

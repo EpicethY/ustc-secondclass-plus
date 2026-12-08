@@ -18,13 +18,19 @@ const run = (distanceKm: number, date?: string): SunrunRun =>
 const many = (count: number, km: number): SunrunRun[] =>
   Array.from({ length: count }, (_, i) => run(km, `2026-10-${String((i % 28) + 1).padStart(2, '0')}T07:00:00+08:00`));
 
-test('前 30 次不计学时', () => {
+test('前 30 次不计学时，显示「阳光跑折算 0」', () => {
   const c = convertSunrun(many(30, 5));
   assert.equal(c.totalRuns, 30);
   assert.equal(c.countedRuns, 0);
   assert.equal(c.hours, 0);
   assert.equal(c.countedKm, 0);
-  assert.equal(formatSunrunExtra(c), undefined);
+  assert.equal(formatSunrunExtra(c), '阳光跑折算 0');
+});
+
+test('一次都没跑也显示 0，而不是整段消失', () => {
+  const c = convertSunrun([]);
+  assert.equal(c.totalRuns, 0);
+  assert.equal(formatSunrunExtra(c), '阳光跑折算 0');
 });
 
 test('第 31 次起每 3km 记 1 学时', () => {
@@ -112,7 +118,7 @@ test('展示行追加阳光跑折算，且不改变「总」', () => {
       t: [
         {
           kind: 'sunrun',
-          text: formatSunrunExtra(conversion)!,
+          text: formatSunrunExtra(conversion),
           hours: conversion.hours,
           detail: { countedRuns: conversion.countedRuns },
         },

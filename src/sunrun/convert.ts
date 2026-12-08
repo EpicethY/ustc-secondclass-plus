@@ -83,9 +83,14 @@ export function convertSunrun(
   };
 }
 
-/** 展示片段：`阳光跑折算 3学时+1.25km`（余量为 0 时只显示学时）。 */
-export function formatSunrunExtra(conversion: SunrunConversion): string | undefined {
-  if (conversion.countedRuns === 0) return undefined;
+/**
+ * 展示片段：`阳光跑折算 3学时+1.25km`。
+ *
+ * 次数还不够（未满 30 次、尚无计入学时的记录）时直接显示 `阳光跑折算 0`，
+ * 让「本学年 0」可解释，而不是整段消失。
+ */
+export function formatSunrunExtra(conversion: SunrunConversion): string {
+  if (conversion.countedRuns === 0) return '阳光跑折算 0';
   const hours = `${conversion.hours}学时`;
   if (conversion.remainderKm === 0) return `阳光跑折算 ${hours}`;
   return `阳光跑折算 ${hours}+${conversion.remainderKm}km`;

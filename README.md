@@ -272,10 +272,11 @@ node src/cli.ts summary --json | jq -r .compact
    「报名了」也不在名单里。本项目会逐个项目查名单确认，见下一节。
 4. **项目结束时间以平台 `et` 为准**，已过 `et` 的项目不再算「未结束」。
 5. **学年按北京时间 9 月 1 日切分**，与服务器时区无关。要固定学年就设 `ACADEMIC_YEAR=2026-2027`。
+6. **阳光跑的体学时单独算**，不进 `total`，见下一节。
 
-### 阳光跑折算（补充口径，不进 `total`）
+## 阳光跑折算（体学时）
 
-阳光跑不是二课项目，平台不会按学时统计它，所以单独算、单独显示：
+阳光跑不是二课项目，平台不会按学时统计它，所以本项目单独换算、单独显示，追加在「体」那一行末尾：
 
 ```
 体：本学年 12（+2）| 已报名但未结束 0 | 总 14 | 阳光跑折算 3学时+1.25km
@@ -283,12 +284,30 @@ node src/cli.ts summary --json | jq -r .compact
 
 - **规则**：前 30 次跑步不计；从第 31 次（含）起，每累计 **3 km** 记 **1 个**体学时，
   不满 3 km 的余量保留（凑够再进一学时，所以会出现 `+1.25km`）；
+- **次数不够就显示 0**：还没跑到 30 次时是 `| 阳光跑折算 0`，而不是整段消失——
+  这样「体：本学年 0」有了解释；
+- **有效性由平台判定**：只有同时满足任务配置（单次最少距离、每日次数上限、配速区间、
+  上课期间限制等）的跑步才会出现在记录里，本项目直接采用接口返回的有效记录，不再自己判定；
 - **不并入 `total`**：`总 14` 仍然只含平台认定部分，避免和学校口径混淆；
-- **数据来源**：自动从智慧体测系统抓取（`tc.ustc.edu.cn`，走 CAS OAuth2 授权码换 `SPE-TOKEN`，
-  再用 `getRunningRecord` 按学期拉逐次记录），需要配置学号密码（`npm run login -- --password`
-  或 `.env`）。拿到的 `SPE-TOKEN` 会缓存到 `.secondclass/sunrun-cache.json` 复用；
-- **离线兜底**：`SUNRUN_RUNS=<file>` 或 `--sunrun <file>` 用本地记录换算，格式很宽松
-  （`distanceKm` / `distance` / `km` / `mileage` 都认）：
+- **只读**：只查询记录，不打卡、不报名、不修改任何跑步数据。
+
+### 数据来源
+
+自动从智慧体测系统（`tc.ustc.edu.cn`）抓取，链路是：
+
+1. 用统一身份认证账号建立 CAS 会话；
+2. 走 CAS OAuth2 授权码（`client_id=ZHTZCSXT`）→ `/sunshine/login/ustc/loginRedirect` 换内部 code；
+3. `POST /sunshine/login/getTokenByCode` 换 `SPE-TOKEN`（缓存到
+   `.secondclass/sunrun-cache.json`，按 JWT `exp` 复用，过期自动重登）；
+4. `POST /sunshine/h5/studentTask/listStudentTask` 取任务 →
+   `POST /sunshine/h5/studentHome/getRunningRecord`（`period=3` 学期）取逐次记录。
+
+需要配置学号密码（`npm run login -- --password` 或 `.env`）；只有 token 没有密码时不会自动抓取。
+
+### 离线兜底
+
+`SUNRUN_RUNS=<file>` 或 `--sunrun <file>` 用本地记录换算，格式很宽松
+（`distanceKm` / `distance` / `km` / `mileage` 都认）：
 
 ```json
 { "runs": [{ "date": "2026-12-01 07:10:00", "distanceKm": 4.25 }] }
