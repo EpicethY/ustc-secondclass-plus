@@ -19,19 +19,23 @@
   `src/sunrun/convert.ts`，含 10 个单测（含浮点、乱序、无效距离、规则可调）；
 - 展示：`体：本学年 12（+2）| 已报名但未结束 0 | 总 14 | 阳光跑折算 3学时+1.25km`，
   折算值**不进 `total`**；
-- 数据入口先用本地文件：`SUNRUN_RUNS` 或 `--sunrun <file>`，另有 `npm run sunrun -- --runs <file>`
-  可离线预览换算结果；
-- 字段兼容 `distanceKm` / `distance` / `km` / `mileage`，时间支持平台格式与 ISO。
+- **自动抓取已打通**（`src/sunrun/client.ts`）：
+  1. 用统一身份认证账号建立 CAS 会话；
+  2. 走 CAS OAuth2 授权码（`client_id=ZHTZCSXT`）→ `/sunshine/login/ustc/loginRedirect` 换内部 code；
+  3. `POST /sunshine/login/getTokenByCode` 换 `SPE-TOKEN`（缓存到 `.secondclass/sunrun-cache.json`，按 JWT exp 复用）；
+  4. `POST /sunshine/h5/studentTask/listStudentTask` → `POST /sunshine/h5/studentHome/getRunningRecord`（`period=3` 学期）
+     拿逐次记录（月分组里的 `recordItems`：date + distance）；
+- 离线兜底：`SUNRUN_RUNS` 或 `--sunrun <file>`；`npm run sunrun` 默认自动抓取。
 
 **待办**
 
-1. 定位阳光跑的数据源并接上自动抓取（小程序 / App 接口 / 体育部系统），确认鉴权方式
-   （CAS 票据换 token，还是独立账号）；
-2. 若存在每学期上限、只认校内跑等附加规则，补进 `convert.ts` 并加单测；
-3. 视需要提供 `GET /api/v1/sunrun` 单独出口。
+1. 补齐可能的附加规则（每学期上限、只认校内跑、需在体育课上课期间等）；
+   抓到的任务配置里已有 `minSingleDistance / maxDailyCount / minPace / maxPace / classTimeLimitFlag`，
+   可以据此校验单次记录是否有效；
+2. 视需要提供 `GET /api/v1/sunrun` 单独出口（目前只在 summary 的 `extras` 里）。
 
-**风险**：规则可能每学期调整；接口可能需要先有跑步记录才有内容；学校若改为按学期审核，
-折算值要及时失效。
+**风险**：规则可能每学期调整；接口未公开，改版需重新侦察；`SPE-TOKEN` 有效期较短，
+失效时会自动重登一次（多花几秒）。
 
 ### 2. 志愿汇 → 劳学时（可行性：低，可能永远不做）
 

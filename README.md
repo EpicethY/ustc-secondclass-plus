@@ -111,7 +111,8 @@ npm run login -- --password   # 打开本机表单页，填学号密码，存 .s
 | `SECONDCLASS_CREDENTIALS` | 否 | 本机凭据文件路径，默认 `.secondclass/credentials.json` |
 | `SECONDCLASS_TOKEN_FILE` | 否 | 本机 token 文件路径，默认 `.secondclass/token.json` |
 | `SECONDCLASS_NO_OPEN` | 否 | 设 `1` 时不自动拉起浏览器（远程终端/无界面环境），只打印配置页地址 |
-| `SUNRUN_RUNS` | 否 | 阳光跑跑步记录 JSON 的路径；填了才会在「体」行尾显示折算学时 |
+| `SUNRUN_RUNS` | 否 | 阳光跑记录的本地 JSON 路径；填了就用文件，不再自动抓取 |
+| `SUNRUN_AUTO` | 否 | 是否自动从智慧体测抓取阳光跑记录，默认 `1`（需要学号密码），设 `0` 关闭 |
 | `PORT` | 否 | HTTP 端口，默认 `8787` |
 | `API_TOKEN` | 否 | 设置后 `/api/*` 需要 `Authorization: Bearer <token>` |
 | `CACHE_TTL_SECONDS` | 否 | 上游数据缓存，默认 `600` |
@@ -283,22 +284,29 @@ node src/cli.ts summary --json | jq -r .compact
 - **规则**：前 30 次跑步不计；从第 31 次（含）起，每累计 **3 km** 记 **1 个**体学时，
   不满 3 km 的余量保留（凑够再进一学时，所以会出现 `+1.25km`）；
 - **不并入 `total`**：`总 14` 仍然只含平台认定部分，避免和学校口径混淆；
-- **数据来源**：目前用本地文件 `SUNRUN_RUNS`（或 `--sunrun <file>`）喂入跑步记录，
-  自动抓取等接入后再补（见 [ROADMAP.md](ROADMAP.md)）；
-- 文件格式很宽松，`distanceKm` / `distance` / `km` / `mileage` 都认：
+- **数据来源**：自动从智慧体测系统抓取（`tc.ustc.edu.cn`，走 CAS OAuth2 授权码换 `SPE-TOKEN`，
+  再用 `getRunningRecord` 按学期拉逐次记录），需要配置学号密码（`npm run login -- --password`
+  或 `.env`）。拿到的 `SPE-TOKEN` 会缓存到 `.secondclass/sunrun-cache.json` 复用；
+- **离线兜底**：`SUNRUN_RUNS=<file>` 或 `--sunrun <file>` 用本地记录换算，格式很宽松
+  （`distanceKm` / `distance` / `km` / `mileage` 都认）：
 
 ```json
 { "runs": [{ "date": "2026-12-01 07:10:00", "distanceKm": 4.25 }] }
 ```
 
-单独预览换算结果（不需要登录）：
+单独看换算结果（默认自动抓取，不需要先跑 summary）：
 
 ```bash
-npm run sunrun -- --runs runs.json
-# 阳光跑：有效 31 次，其中第 31 次起计入 1 次
-# 计入里程：4.25 km（每 3 km 记 1 学时）
-# 折算：1 学时，余 1.25 km（再跑 1.75 km 可多 1 学时）
+npm run sunrun
+# 2026 秋季学期阳光跑（学期起止日期），总里程 78.5 km
+# 阳光跑：有效 34 次，其中第 31 次起计入 4 次
+# 计入里程：12.3 km（每 3 km 记 1 学时）
+# 折算：4 学时，余 0.3 km（再跑 2.7 km 可多 1 学时）
+
+npm run sunrun -- --runs runs.json   # 用本地文件
 ```
+
+`SUNRUN_AUTO=0` 可以关掉自动抓取（例如只想用本地文件，或不想每次多花几秒）。
 
 ## 公示名单校验（为什么 `（+x）` 可信）
 

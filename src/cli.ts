@@ -25,6 +25,7 @@ import { clearStoredCredentials } from './setup/credentials.ts';
 import { clearStoredToken, saveStoredToken } from './setup/token-store.ts';
 import { BrowserLoginError, loginWithBrowser } from './setup/browser-login.ts';
 import { convertSunrun, formatSunrunExtra, parseSunrunRecords } from './sunrun/convert.ts';
+import { fetchSunrun } from './sunrun/client.ts';
 
 interface Flags {
   json: boolean;
@@ -109,18 +110,24 @@ async function main(): Promise<number> {
   }
   const log = createLogger(config.logLevel);
 
-  // 阳光跑换算：纯本地计算，不需要登录
+  // 阳光跑换算：有 --runs 读文件，否则自动抓取（需要学号密码）
   if (command === 'sunrun') {
     const file = flags.runs ?? config.sunrunRunsFile;
-    if (!file) {
-      console.error('✖ 需要指定跑步记录文件');
-      console.error('  用法：npm run sunrun -- --runs runs.json');
-      console.error('  格式：{"runs":[{"date":"2026-12-01 07:10:00","distanceKm":3.2}]}');
-      return 2;
-    }
     try {
-      const runs = parseSunrunRecords(JSON.parse(readFileSync(file, 'utf8')) as unknown);
+      let runs;
+      let note = '';
+      if (file) {
+        runs = parseSunrunRecords(JSON.parse(readFileSync(file, 'utf8')) as unknown);
+        note = `数据来自 ${file}`;
+      } else {
+        const snapshot = await fetchSunrun(config, log);
+        runs = snapshot.runs;
+        note = `${snapshot.taskName ?? '阳光跑任务'}（${snapshot.startDate ?? '?'} → ${
+          snapshot.endDate ?? '?'
+        }），总里程 ${snapshot.totalDistanceKm} km`;
+      }
       const c = convertSunrun(runs);
+      console.log(note);
       console.log(`阳光跑：有效 ${c.totalRuns} 次，其中第 ${c.freeRuns + 1} 次起计入 ${c.countedRuns} 次`);
       console.log(`计入里程：${c.countedKm} km（每 ${c.kmPerHour} km 记 1 学时）`);
       console.log(`折算：${c.hours} 学时，余 ${c.remainderKm} km（再跑 ${c.kmToNextHour} km 可多 1 学时）`);
@@ -128,7 +135,8 @@ async function main(): Promise<number> {
       console.log(text ? `\n展示片段：| ${text}` : '\n尚未达到计入学时的次数，暂无折算');
       return 0;
     } catch (error) {
-      console.error('✖ 读取阳光跑记录失败：' + (error as Error).message);
+      console.error('✖ 阳光跑获取失败：' + (error as Error).message);
+      console.error('  也可以先用 --runs <file> 从本地记录换算');
       return 1;
     }
   }
