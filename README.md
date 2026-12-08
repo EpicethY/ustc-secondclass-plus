@@ -302,7 +302,12 @@ node src/cli.ts summary --json | jq -r .compact
 4. `POST /sunshine/h5/studentTask/listStudentTask` 取任务 →
    `POST /sunshine/h5/studentHome/getRunningRecord`（`period=3` 学期）取逐次记录。
 
-需要配置学号密码（`npm run login -- --password` 或 `.env`）；只有 token 没有密码时不会自动抓取。
+只需要一次登录态，**不需要保存密码**：
+
+- 用 `npm run login`（浏览器登录）时，会顺带把统一身份认证的会话 Cookie
+  （`SOURCEID_TGC` / `SESSION`）存进 `.secondclass/token.json`，阳光跑用它做 OAuth；
+- 或者用 `npm run login -- --password` 保存密码，程序自己登 CAS；
+- 两者都没有时不会自动抓取，`体` 行尾不显示折算（可用 `--sunrun <file>` 兜底）。
 
 ### 离线兜底
 

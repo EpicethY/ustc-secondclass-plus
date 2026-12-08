@@ -34,11 +34,21 @@ function tmp() {
 test('token 文件：保存后可读回，清除后消失', () => {
   const { dir, file } = tmp();
   assert.equal(loadStoredToken(file), undefined);
-  saveStoredToken({ token: 'abc', expiresAt: 123, username: 'PB1', source: 'browser' }, file);
+  saveStoredToken(
+    {
+      token: 'abc',
+      expiresAt: 123,
+      username: 'PB1',
+      source: 'browser',
+      casCookies: { SESSION: 's1', SOURCEID_TGC: 't1' },
+    },
+    file,
+  );
   const loaded = loadStoredToken(file);
   assert.equal(loaded?.token, 'abc');
   assert.equal(loaded?.username, 'PB1');
   assert.equal(loaded?.source, 'browser');
+  assert.deepEqual(loaded?.casCookies, { SESSION: 's1', SOURCEID_TGC: 't1' });
   assert.equal(clearStoredToken(file), true);
   assert.equal(loadStoredToken(file), undefined);
   fs.rmSync(dir, { recursive: true, force: true });

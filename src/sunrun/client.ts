@@ -17,6 +17,7 @@ import { HttpClient } from '../http/client.ts';
 import type { Logger } from '../logger.ts';
 import { loginViaCas } from '../auth/cas.ts';
 import type { SunrunRun } from './convert.ts';
+import { loadStoredToken } from '../setup/token-store.ts';
 
 const TC = 'https://tc.ustc.edu.cn';
 const DEFAULT_AUTHORIZE =
@@ -113,19 +114,46 @@ async function request(json: { method: string; path: string; body?: unknown; tok
 /** 用 CAS 账号换一个 SPE-TOKEN。 */
 async function loginSunshine(config: Config, log?: Logger): Promise<CachePayload> {
   const { username, password } = config.auth;
-  if (!username || !password) {
-    throw new SunrunError('阳光跑需要学号与密码（用 npm run login -- --password 配置，或提供 --sunrun 文件）', 'credentials');
+  // 浏览器登录会顺带存下统一身份认证会话 Cookie，有它就不用密码
+  const storedCookies = loadStoredToken()?.casCookies;
+  const casCookies: Record<string, string> | undefined =
+    storedCookies ??
+    (config.auth.casCookie
+      ? Object.fromEntries(
+          config.auth.casCookie
+            .split(';')
+            .map((pair) => pair.trim())
+            .filter((pair) => pair.includes('='))
+            .map((pair) => {
+              const eq = pair.indexOf('=');
+              return [pair.slice(0, eq).trim(), pair.slice(eq + 1).trim()];
+            }),
+        )
+      : undefined);
+  if (!(username && password) && !casCookies) {
+    throw new SunrunError(
+      '阳光跑需要登录态：重新跑一次 `npm run login`（会顺带保存 CAS 会话 Cookie），或改用 `npm run login -- --password` 保存密码；也可以用 --sunrun 文件',
+      'credentials',
+    );
   }
 
   const http = new HttpClient();
-  // 1. 建立 CAS 会话
-  await loginViaCas({
-    baseUrl: config.baseUrl,
-    username,
-    password,
-    http,
-    ...(log ? { log } : {}),
-  });
+  if (username && password) {
+    // 1. 建立 CAS 会话
+    await loginViaCas({
+      baseUrl: config.baseUrl,
+      username,
+      password,
+      http,
+      ...(log ? { log } : {}),
+    });
+  } else if (casCookies) {
+    // 只有浏览器登录留下的 CAS 会话 Cookie 时，直接塞进 Cookie Jar（id.ustc.edu.cn 生效）
+    for (const [name, value] of Object.entries(casCookies)) {
+      http.jar.store([`${name}=${value}; Path=/`], 'https://id.ustc.edu.cn');
+    }
+    log?.debug(`阳光跑：使用浏览器登录留下的 CAS 会话 Cookie（${Object.keys(casCookies).length} 个）`);
+  }
 
   // 2. OAuth 授权码
   const authorize = process.env.SUNRUN_AUTHORIZE ?? DEFAULT_AUTHORIZE;

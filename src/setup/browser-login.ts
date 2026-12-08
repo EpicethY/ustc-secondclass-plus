@@ -40,6 +40,8 @@ export interface BrowserLoginResult {
   username?: string;
   expiresAt?: number;
   browser: string;
+  /** 统一身份认证会话 Cookie（SOURCEID_TGC / SESSION 等），阳光跑抓取复用，无需保存密码 */
+  casCookies?: Record<string, string>;
 }
 
 export class BrowserLoginError extends Error {
@@ -112,6 +114,28 @@ export const SCAN_STORAGE_SCRIPT = `(() => {
 })()`;
 
 const READ_HOST = 'location.host';
+
+/**
+ * 从浏览器里取出统一身份认证会话 Cookie（USTC 用的是 SOURCEID_TGC + SESSION）。
+ * 拿不到就返回 undefined——阳光跑会退回「需要密码」的路径，不影响主流程。
+ */
+async function readCasCookies(cdp: CdpSession | undefined): Promise<Record<string, string> | undefined> {
+  if (!cdp) return undefined;
+  try {
+    const result = await cdp.send<{ cookies?: { name: string; value: string; domain: string }[] }>(
+      'Network.getAllCookies',
+    );
+    const picked: Record<string, string> = {};
+    for (const cookie of result.cookies ?? []) {
+      if (!cookie.domain.includes('ustc.edu.cn')) continue;
+      if (/^(_ga|_gid|Hm_|hm_)/.test(cookie.name)) continue;
+      picked[cookie.name] = cookie.value;
+    }
+    return Object.keys(picked).length > 0 ? picked : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 class CdpSession {
   private ws: WebSocket;
@@ -375,11 +399,15 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
 
       const best = usable[0];
       if (!best) continue;
+      // 顺带把统一身份认证会话 Cookie 取出来：阳光跑（tc.ustc.edu.cn）用它做 OAuth，
+      // 这样「浏览器登录取 token」的用户不用再保存密码。
+      const casCookies = await readCasCookies(cdp);
       return {
         token: best.token,
         ...(best.claims?.username ? { username: best.claims.username } : {}),
         ...(best.claims?.exp ? { expiresAt: best.claims.exp * 1000 } : {}),
         browser,
+        ...(casCookies ? { casCookies } : {}),
       };
     }
     throw new BrowserLoginError(

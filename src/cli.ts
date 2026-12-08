@@ -182,6 +182,7 @@ async function main(): Promise<number> {
         token: result.token,
         ...(result.expiresAt === undefined ? {} : { expiresAt: result.expiresAt }),
         ...(result.username ? { username: result.username } : {}),
+        ...(result.casCookies ? { casCookies: result.casCookies } : {}),
         source: 'browser',
       });
       const left = result.expiresAt ? Math.max(0, Math.round((result.expiresAt - Date.now()) / 86400000)) : undefined;

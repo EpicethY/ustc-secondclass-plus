@@ -18,6 +18,8 @@ export interface StoredToken {
   username?: string;
   /** 从哪个浏览器拿到的，仅用于提示 */
   source?: string;
+  /** 统一身份认证会话 Cookie（SOURCEID_TGC / SESSION 等），阳光跑抓取用，避免保存密码 */
+  casCookies?: Record<string, string>;
 }
 
 export const DEFAULT_TOKEN_PATH = '.secondclass/token.json';
@@ -37,6 +39,9 @@ export function loadStoredToken(path = tokenPath()): StoredToken | undefined {
       ...(raw.expiresAt !== undefined ? { expiresAt: Number(raw.expiresAt) } : {}),
       ...(raw.username ? { username: String(raw.username) } : {}),
       ...(raw.source ? { source: String(raw.source) } : {}),
+      ...(raw.casCookies && typeof raw.casCookies === 'object'
+        ? { casCookies: raw.casCookies as Record<string, string> }
+        : {}),
     };
   } catch {
     return undefined;
@@ -44,7 +49,13 @@ export function loadStoredToken(path = tokenPath()): StoredToken | undefined {
 }
 
 export function saveStoredToken(
-  data: { token: string; expiresAt?: number; username?: string; source?: string },
+  data: {
+    token: string;
+    expiresAt?: number;
+    username?: string;
+    source?: string;
+    casCookies?: Record<string, string>;
+  },
   path = tokenPath(),
 ): StoredToken {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -54,6 +65,7 @@ export function saveStoredToken(
     ...(data.expiresAt !== undefined ? { expiresAt: data.expiresAt } : {}),
     ...(data.username ? { username: data.username } : {}),
     ...(data.source ? { source: data.source } : {}),
+    ...(data.casCookies ? { casCookies: data.casCookies } : {}),
   };
   writeFileSync(path, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 });
   try {
