@@ -8,7 +8,7 @@
  *   node src/cli.ts logout                                  清理本地会话缓存
  */
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Server } from 'node:http';
 import { loadConfig, ConfigError, type Config } from './config.ts';
@@ -24,6 +24,7 @@ import { openBrowser } from './setup/open-browser.ts';
 import { clearStoredCredentials } from './setup/credentials.ts';
 import { clearStoredToken, saveStoredToken } from './setup/token-store.ts';
 import { BrowserLoginError, loginWithBrowser } from './setup/browser-login.ts';
+import { convertSunrun, formatSunrunExtra, parseSunrunRecords } from './sunrun/convert.ts';
 
 interface Flags {
   json: boolean;
@@ -32,6 +33,10 @@ interface Flags {
   demo: boolean;
   /** login 的兜底模式：用本机表单存学号密码 */
   password: boolean;
+  /** sunrun 命令读取的跑步记录文件 */
+  runs?: string;
+  /** summary 临时挂上的阳光跑记录文件 */
+  sunrun?: string;
   out?: string;
 }
 
@@ -44,7 +49,13 @@ function parseFlags(argv: string[]): Flags {
     else if (a === '--refresh' || a === '-r') flags.refresh = true;
     else if (a === '--demo') flags.demo = true;
     else if (a === '--password' || a === '-p') flags.password = true;
-    else if (a === '--out' || a === '-o') {
+    else if (a === '--runs') {
+      const next = argv[++i];
+      if (next) flags.runs = next;
+    } else if (a === '--sunrun') {
+      const next = argv[++i];
+      if (next) flags.sunrun = next;
+    } else if (a === '--out' || a === '-o') {
       const next = argv[++i];
       if (next) flags.out = next;
     }
@@ -86,8 +97,8 @@ async function main(): Promise<number> {
 
   let config: Config;
   try {
-    // serve / login 允许无凭据启动（走本机配置页），其余命令必须有凭据
-    const needsAuth = !flags.demo && command !== 'serve' && command !== 'login';
+    // serve / login / sunrun 允许无凭据运行（sunrun 只是本地换算）
+    const needsAuth = !flags.demo && command !== 'serve' && command !== 'login' && command !== 'sunrun';
     config = loadConfig({ requireAuth: needsAuth });
   } catch (error) {
     if (error instanceof ConfigError) {
@@ -97,6 +108,34 @@ async function main(): Promise<number> {
     throw error;
   }
   const log = createLogger(config.logLevel);
+
+  // 阳光跑换算：纯本地计算，不需要登录
+  if (command === 'sunrun') {
+    const file = flags.runs ?? config.sunrunRunsFile;
+    if (!file) {
+      console.error('✖ 需要指定跑步记录文件');
+      console.error('  用法：npm run sunrun -- --runs runs.json');
+      console.error('  格式：{"runs":[{"date":"2026-12-01 07:10:00","distanceKm":3.2}]}');
+      return 2;
+    }
+    try {
+      const runs = parseSunrunRecords(JSON.parse(readFileSync(file, 'utf8')) as unknown);
+      const c = convertSunrun(runs);
+      console.log(`阳光跑：有效 ${c.totalRuns} 次，其中第 ${c.freeRuns + 1} 次起计入 ${c.countedRuns} 次`);
+      console.log(`计入里程：${c.countedKm} km（每 ${c.kmPerHour} km 记 1 学时）`);
+      console.log(`折算：${c.hours} 学时，余 ${c.remainderKm} km（再跑 ${c.kmToNextHour} km 可多 1 学时）`);
+      const text = formatSunrunExtra(c);
+      console.log(text ? `\n展示片段：| ${text}` : '\n尚未达到计入学时的次数，暂无折算');
+      return 0;
+    } catch (error) {
+      console.error('✖ 读取阳光跑记录失败：' + (error as Error).message);
+      return 1;
+    }
+  }
+
+  if (flags.sunrun) {
+    config = { ...config, sunrunRunsFile: flags.sunrun };
+  }
 
   // 演示模式：不连平台，用固定数据跑通 CLI / HTTP
   if (flags.demo) {

@@ -52,6 +52,18 @@ export interface EnrolledOpenItem {
   status?: string;
 }
 
+/** 来自平台之外的补充数据（如阳光跑折算），单独展示，不并入「总」。 */
+export interface ModuleExtra {
+  /** 数据来源标识，如 sunrun */
+  kind: string;
+  /** 展示用短文本，如 `阳光跑折算 3学时+1.25km` */
+  text: string;
+  /** 折算出的学时（仅供参考，不计入 total） */
+  hours: number;
+  /** 明细，便于调用方自己渲染 */
+  detail?: Record<string, number | string>;
+}
+
 export interface ModuleSummary {
   code: ModuleCode;
   name: string;
@@ -67,6 +79,8 @@ export interface ModuleSummary {
   total: number;
   pendingItems: PendingHourItem[];
   enrolledItems: EnrolledOpenItem[];
+  /** 平台之外的补充来源（如阳光跑折算），不参与 total 计算 */
+  extras?: ModuleExtra[];
 }
 
 export interface CreditSummary {
@@ -113,6 +127,8 @@ export interface BuildSummaryInput {
   approvedAllYears?: PlatformModuleHours;
   pendingItems?: PendingHourItem[];
   enrolledItems?: EnrolledOpenItem[];
+  /** 平台之外的补充来源，按模块归置（如体模块的阳光跑折算） */
+  extras?: Partial<Record<ModuleCode, ModuleExtra[]>>;
   totalMode?: TotalMode;
   warnings?: string[];
   now?: Date;
@@ -134,6 +150,7 @@ export function buildSummary(input: BuildSummaryInput): CreditSummary {
     const enrolledOpen = roundHours(ownEnrolled.reduce((s, i) => s + i.hours, 0));
     // 「总」= 从第一学年到当前学年已发放 + 公示中；不含「已报名但未结束」
     const base = totalMode === 'active' ? approvedThisYear : approvedAllYears;
+    const extras = input.extras?.[code];
     return {
       code,
       name,
@@ -144,6 +161,7 @@ export function buildSummary(input: BuildSummaryInput): CreditSummary {
       total: roundHours(base + pending),
       pendingItems: ownPending,
       enrolledItems: ownEnrolled,
+      ...(extras && extras.length > 0 ? { extras } : {}),
     } satisfies ModuleSummary;
   });
 
@@ -187,9 +205,10 @@ const fmt = (n: number): string => {
  */
 export function formatModuleLine(module: ModuleSummary): string {
   const pending = module.pending > 0 ? `（+${fmt(module.pending)}）` : '（+0）';
+  const extras = (module.extras ?? []).map((e) => ` | ${e.text}`).join('');
   return `${module.name}：本学年 ${fmt(module.approvedThisYear)}${pending}| 已报名但未结束 ${fmt(
     module.enrolledOpen,
-  )} | 总 ${fmt(module.total)}`;
+  )} | 总 ${fmt(module.total)}${extras}`;
 }
 
 export function formatTotalLine(summary: CreditSummary): string {

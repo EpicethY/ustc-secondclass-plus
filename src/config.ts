@@ -36,6 +36,8 @@ export interface Config {
   baseUrl: string;
   /** 是否逐个核对「学时公示」名单里是否有本人（默认 true） */
   verifyPublicity: boolean;
+  /** 阳光跑跑步记录 JSON 的本地路径（可选）；不填则不展示阳光跑折算 */
+  sunrunRunsFile?: string;
   /** token 模式下 token 的过期时间（毫秒）；无法解析时为 undefined */
   tokenExpiresAt?: number;
   /** token 是否已过期（仅 token 模式有意义） */
@@ -150,6 +152,7 @@ export function loadConfig(options: { envPath?: string; requireAuth?: boolean } 
     totalMode: totalModeRaw,
     logLevel,
     verifyPublicity: bool('VERIFY_PUBLICITY', true),
+    ...(str('SUNRUN_RUNS') === undefined ? {} : { sunrunRunsFile: str('SUNRUN_RUNS') }),
     baseUrl: (str('YOUTH_BASE_URL') ?? 'https://young.ustc.edu.cn').replace(/\/+$/, ''),
   };
 }

@@ -163,6 +163,7 @@ function buildSummary(input) {
         const enrolledOpen = roundHours(ownEnrolled.reduce((s, i) => s + i.hours, 0));
         // 「总」= 从第一学年到当前学年已发放 + 公示中；不含「已报名但未结束」
         const base = totalMode === 'active' ? approvedThisYear : approvedAllYears;
+        const extras = input.extras?.[code];
         return {
             code,
             name,
@@ -173,6 +174,7 @@ function buildSummary(input) {
             total: roundHours(base + pending),
             pendingItems: ownPending,
             enrolledItems: ownEnrolled,
+            ...(extras && extras.length > 0 ? { extras } : {}),
         };
     });
     const others = pendingItems.filter((i) => !MODULES.some((m) => m.code === i.module));
@@ -209,7 +211,8 @@ const fmt = (n) => {
  */
 function formatModuleLine(module) {
     const pending = module.pending > 0 ? `（+${fmt(module.pending)}）` : '（+0）';
-    return `${module.name}：本学年 ${fmt(module.approvedThisYear)}${pending}| 已报名但未结束 ${fmt(module.enrolledOpen)} | 总 ${fmt(module.total)}`;
+    const extras = (module.extras ?? []).map((e) => ` | ${e.text}`).join('');
+    return `${module.name}：本学年 ${fmt(module.approvedThisYear)}${pending}| 已报名但未结束 ${fmt(module.enrolledOpen)} | 总 ${fmt(module.total)}${extras}`;
 }
 function formatTotalLine(summary) {
     const { totals } = summary;

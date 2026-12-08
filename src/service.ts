@@ -11,6 +11,7 @@
  *   · itemStatus 30（学时公示中）、31（追加学时公示） → pending（显示 (+x)）
  *   · itemStatus 26（报名中）、28（报名已结束）且项目未结束 → 已报名但未结束
  */
+import { readFileSync } from 'node:fs';
 import type { Config } from './config.ts';
 import type { Logger } from './logger.ts';
 import { SessionManager } from './auth/index.ts';
@@ -23,10 +24,13 @@ import {
   type CreditSummary,
   type EnrolledOpenItem,
   type ModuleCode,
+  type ModuleExtra,
   type PendingHourItem,
   type PlatformModuleHours,
   type StudentProfile,
 } from './model/credits.ts';
+
+import { convertSunrun, formatSunrunExtra, parseSunrunRecords } from './sunrun/convert.ts';
 
 // 纯逻辑（状态归类、时间解析、公示名单判定）统一放在 core/classify.ts，
 // 与 WebView 注入脚本共用同一份实现，避免两边算法漂移。
@@ -167,10 +171,58 @@ export class CreditService {
       approvedAllYears,
       pendingItems,
       enrolledItems,
+      extras: this.buildExtras(warnings),
       totalMode: this.config.totalMode,
       warnings,
       now,
     });
+  }
+
+  /**
+   * 平台之外的补充来源（目前是阳光跑折算）。
+   *
+   * 数据入口先做成「本地文件」，等确认阳光跑的接口后再补自动抓取；
+   * 折算值只作展示，不进 total，避免和平台认定学时混淆。
+   */
+  private buildExtras(warnings: string[]): Partial<Record<ModuleCode, ModuleExtra[]>> {
+    const file = this.config.sunrunRunsFile;
+    if (!file) return {};
+    try {
+      const raw = JSON.parse(readFileSync(file, 'utf8')) as unknown;
+      const runs = parseSunrunRecords(raw);
+      if (runs.length === 0) {
+        warnings.push(`阳光跑数据里没有有效记录（${file}），已跳过折算。`);
+        return {};
+      }
+      const conversion = convertSunrun(runs);
+      const text = formatSunrunExtra(conversion);
+      if (!text) {
+        warnings.push(
+          `阳光跑共 ${conversion.totalRuns} 次，尚未达到第 ${conversion.freeRuns + 1} 次，暂不计体学时。`,
+        );
+        return {};
+      }
+      return {
+        t: [
+          {
+            kind: 'sunrun',
+            text,
+            hours: conversion.hours,
+            detail: {
+              totalRuns: conversion.totalRuns,
+              countedRuns: conversion.countedRuns,
+              countedKm: conversion.countedKm,
+              remainderKm: conversion.remainderKm,
+              kmToNextHour: conversion.kmToNextHour,
+              rule: `第${conversion.freeRuns + 1}次起 每${conversion.kmPerHour}km 记 1 学时`,
+            },
+          },
+        ],
+      };
+    } catch (error) {
+      warnings.push(`阳光跑数据读取失败（${file}）：${(error as Error).message}`);
+      return {};
+    }
   }
 
   /** 学生信息来自登录返回的 userInfo（平台没有对外的 /user/info）。 */

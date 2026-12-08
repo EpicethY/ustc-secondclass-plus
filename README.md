@@ -111,6 +111,7 @@ npm run login -- --password   # 打开本机表单页，填学号密码，存 .s
 | `SECONDCLASS_CREDENTIALS` | 否 | 本机凭据文件路径，默认 `.secondclass/credentials.json` |
 | `SECONDCLASS_TOKEN_FILE` | 否 | 本机 token 文件路径，默认 `.secondclass/token.json` |
 | `SECONDCLASS_NO_OPEN` | 否 | 设 `1` 时不自动拉起浏览器（远程终端/无界面环境），只打印配置页地址 |
+| `SUNRUN_RUNS` | 否 | 阳光跑跑步记录 JSON 的路径；填了才会在「体」行尾显示折算学时 |
 | `PORT` | 否 | HTTP 端口，默认 `8787` |
 | `API_TOKEN` | 否 | 设置后 `/api/*` 需要 `Authorization: Bearer <token>` |
 | `CACHE_TTL_SECONDS` | 否 | 上游数据缓存，默认 `600` |
@@ -270,6 +271,34 @@ node src/cli.ts summary --json | jq -r .compact
    「报名了」也不在名单里。本项目会逐个项目查名单确认，见下一节。
 4. **项目结束时间以平台 `et` 为准**，已过 `et` 的项目不再算「未结束」。
 5. **学年按北京时间 9 月 1 日切分**，与服务器时区无关。要固定学年就设 `ACADEMIC_YEAR=2026-2027`。
+
+### 阳光跑折算（补充口径，不进 `total`）
+
+阳光跑不是二课项目，平台不会按学时统计它，所以单独算、单独显示：
+
+```
+体：本学年 12（+2）| 已报名但未结束 0 | 总 14 | 阳光跑折算 3学时+1.25km
+```
+
+- **规则**：前 30 次跑步不计；从第 31 次（含）起，每累计 **3 km** 记 **1 个**体学时，
+  不满 3 km 的余量保留（凑够再进一学时，所以会出现 `+1.25km`）；
+- **不并入 `total`**：`总 14` 仍然只含平台认定部分，避免和学校口径混淆；
+- **数据来源**：目前用本地文件 `SUNRUN_RUNS`（或 `--sunrun <file>`）喂入跑步记录，
+  自动抓取等接入后再补（见 [ROADMAP.md](ROADMAP.md)）；
+- 文件格式很宽松，`distanceKm` / `distance` / `km` / `mileage` 都认：
+
+```json
+{ "runs": [{ "date": "2026-12-01 07:10:00", "distanceKm": 4.25 }] }
+```
+
+单独预览换算结果（不需要登录）：
+
+```bash
+npm run sunrun -- --runs runs.json
+# 阳光跑：有效 31 次，其中第 31 次起计入 1 次
+# 计入里程：4.25 km（每 3 km 记 1 学时）
+# 折算：1 学时，余 1.25 km（再跑 1.75 km 可多 1 学时）
+```
 
 ## 公示名单校验（为什么 `（+x）` 可信）
 
