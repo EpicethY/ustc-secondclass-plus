@@ -111,6 +111,13 @@ async function request(json: { method: string; path: string; body?: unknown; tok
   return parsed;
 }
 
+/** 是否具备抓取条件：学号密码，或浏览器登录留下的 CAS 会话 Cookie。 */
+export function hasSunrunCredentials(config: Config): boolean {
+  if (config.auth.username && config.auth.password) return true;
+  if (config.auth.casCookie) return true;
+  return Boolean(loadStoredToken()?.casCookies);
+}
+
 /** 用 CAS 账号换一个 SPE-TOKEN。 */
 async function loginSunshine(config: Config, log?: Logger): Promise<CachePayload> {
   const { username, password } = config.auth;

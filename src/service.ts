@@ -31,7 +31,7 @@ import {
 } from './model/credits.ts';
 
 import { convertSunrun, formatSunrunExtra, parseSunrunRecords, type SunrunRun } from './sunrun/convert.ts';
-import { fetchSunrun } from './sunrun/client.ts';
+import { fetchSunrun, hasSunrunCredentials } from './sunrun/client.ts';
 
 // 纯逻辑（状态归类、时间解析、公示名单判定）统一放在 core/classify.ts，
 // 与 WebView 注入脚本共用同一份实现，避免两边算法漂移。
@@ -226,7 +226,9 @@ export class CreditService {
   /** 自动抓取（智慧体测），仅在配置了账号密码且未关闭自动抓取时生效。 */
   private async fetchSunrunRuns(warnings: string[]): Promise<SunrunRun[] | undefined> {
     if (!this.config.sunrunAuto) return undefined;
-    if (!this.config.auth.username || !this.config.auth.password) return undefined;
+    // 有密码，或浏览器登录留下的 CAS 会话 Cookie，都足以抓取；
+    // 两者都没有就静默跳过（不干扰只想看二课学时的用户）
+    if (!hasSunrunCredentials(this.config)) return undefined;
     try {
       const snapshot = await fetchSunrun(this.config, this.log);
       if (snapshot.runs.length === 0) {

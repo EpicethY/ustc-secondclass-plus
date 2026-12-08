@@ -123,6 +123,30 @@ test('token 模式必须从 JWT 载荷解出学号（否则成绩单接口会拒
   assert.equal(info.username, 'PB21000000');
 });
 
+test('hasSunrunCredentials：有密码、有 CAS Cookie 都算具备条件', async () => {
+  const { hasSunrunCredentials } = await import('../src/sunrun/client.ts');
+  const { dir, file } = tmp();
+  const before = process.env.SECONDCLASS_TOKEN_FILE;
+  process.env.SECONDCLASS_TOKEN_FILE = file;
+  const config = (auth: Record<string, unknown>) =>
+    ({ auth, baseUrl: 'https://young.ustc.edu.cn' }) as unknown as Parameters<typeof hasSunrunCredentials>[0];
+
+  assert.equal(hasSunrunCredentials(config({ mode: 'token', token: 'x' })), false, '没有密码也没有 Cookie');
+  assert.equal(
+    hasSunrunCredentials(config({ mode: 'password', username: 'PB1', password: 'p' })),
+    true,
+    '有学号密码',
+  );
+  assert.equal(hasSunrunCredentials(config({ mode: 'token', token: 'x', casCookie: 'SESSION=1' })), true, '有 env Cookie');
+
+  saveStoredToken({ token: 'abc', casCookies: { SOURCEID_TGC: 't1' } }, file);
+  assert.equal(hasSunrunCredentials(config({ mode: 'token', token: 'x' })), true, '有 token.json 里的 Cookie');
+
+  if (before === undefined) delete process.env.SECONDCLASS_TOKEN_FILE;
+  else process.env.SECONDCLASS_TOKEN_FILE = before;
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('token 过期时会话直接提示重新登录，不发请求', async () => {
   const config = {
     auth: { mode: 'token', token: jwt({ username: 'PB1', exp: Math.floor(Date.now() / 1000) - 60 }) },
