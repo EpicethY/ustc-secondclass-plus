@@ -202,7 +202,9 @@ async function main(): Promise<number> {
           console.log(`· 阳光跑授权未完成（不影响主流程）：${(error as Error).message}`);
         }
       } else if (config.sunrunAuto) {
-        console.log('· 没能顺带拿到阳光跑授权，之后可用 npm run login -- --password 或 --sunrun 文件');
+        console.log(
+          '· 没能顺带拿到阳光跑授权（不影响主流程）。可用 npm run login -- --password，或设 LOG_LEVEL=debug 重跑看停在哪一步',
+        );
       }
       return 0;
     } catch (error) {

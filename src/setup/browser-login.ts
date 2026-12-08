@@ -149,24 +149,40 @@ async function captureSunrunCode(
   cdp: CdpSession | undefined,
   authorizeUrl: string,
   timeoutMs = 20_000,
+  log?: Logger,
 ): Promise<string | undefined> {
   if (!cdp) return undefined;
   try {
     await cdp.send('Page.enable');
-    await cdp.send('Page.navigate', { url: authorizeUrl });
+    const nav = await cdp.send<{ errorText?: string }>('Page.navigate', { url: authorizeUrl });
+    if (nav.errorText) log?.debug(`阳光跑授权导航失败：${nav.errorText}`);
+
     const deadline = Date.now() + timeoutMs;
+    let lastHref = '';
     while (Date.now() < deadline) {
       await sleep(400);
-      const res = await cdp.send<{ result?: { value?: string } }>('Runtime.evaluate', {
-        expression: 'location.href',
-        returnByValue: true,
-      });
-      const href = res.result?.value ?? '';
+      let href = '';
+      try {
+        const res = await cdp.send<{ result?: { value?: string } }>('Runtime.evaluate', {
+          expression: 'location.href',
+          returnByValue: true,
+        });
+        href = res.result?.value ?? '';
+      } catch {
+        // 导航过程中执行上下文会被销毁，忽略这一轮继续等
+        continue;
+      }
+      lastHref = href;
+      // 两种落地形态都算成功：
+      //   1) /sunshine/login/ustc/loginRedirect?code=OC-…（CAS 授权码）
+      //   2) 被服务端 302 到 H5 后的 spe-sunshine-student-h5/#/?code=<hex>（内部码）
       const match = /[?&]code=([0-9a-zA-Z-]{10,})/.exec(href);
-      if (href.includes('/sunshine/login/ustc/loginRedirect') && match) return match[1];
+      if (match && (href.includes('tc.ustc.edu.cn') || href.includes('/sunshine/'))) return match[1];
     }
+    log?.debug(`阳光跑授权没等到位，最后停在：${lastHref.slice(0, 160)}`);
     return undefined;
-  } catch {
+  } catch (error) {
+    log?.debug(`阳光跑授权失败：${(error as Error).message}`);
     return undefined;
   }
 }
@@ -438,7 +454,7 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
       const casCookies = await readCasCookies(cdp);
       // 更可靠的做法：此刻浏览器里的 CAS 会话一定有效，直接把阳光跑的授权码也拿下来
       const sunrunCode = options.sunrunAuthorizeUrl
-        ? await captureSunrunCode(cdp, options.sunrunAuthorizeUrl)
+        ? await captureSunrunCode(cdp, options.sunrunAuthorizeUrl, 20_000, log)
         : undefined;
       return {
         token: best.token,

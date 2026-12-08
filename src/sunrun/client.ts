@@ -243,11 +243,18 @@ async function loginSunshine(config: Config, log?: Logger): Promise<CachePayload
  */
 export async function exchangeSunrunCode(code: string, log?: Logger): Promise<{ token: string; expiresAt: number }> {
   const http = new HttpClient();
-  const redirect = await http.request(
-    `${TC}/sunshine/login/ustc/loginRedirect?code=${encodeURIComponent(code)}`,
-    { maxRedirects: 5 },
-  );
-  const inner = /[?/#]code=([0-9a-zA-Z-]{16,})/.exec(redirect.url)?.[1] ?? code;
+  // 浏览器里可能停在 loginRedirect（拿到 OC- 授权码），也可能已经被服务端 302 到 H5
+  // （此时手上的已经是内部 code）。只有前者需要再走一次 loginRedirect。
+  const isOauthCode = code.startsWith('OC-');
+  const inner = isOauthCode
+    ? (/[?/#]code=([0-9a-zA-Z-]{16,})/.exec(
+        (
+          await http.request(`${TC}/sunshine/login/ustc/loginRedirect?code=${encodeURIComponent(code)}`, {
+            maxRedirects: 5,
+          })
+        ).url,
+      )?.[1] ?? code)
+    : code;
   const exchanged = await request({ http, method: 'POST', path: '/sunshine/login/getTokenByCode', body: { code: inner } });
   const token = typeof exchanged.data === 'string' ? exchanged.data : undefined;
   if (!token?.startsWith('eyJ')) {
