@@ -1,0 +1,57 @@
+name: Release
+
+# 打 tag（v*）时构建单文件可执行程序并附到 Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.os }} 可执行程序
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: bun-windows-x64
+            out: dist/secondclass-plus.exe
+          - os: ubuntu-latest
+            target: bun-linux-x64
+            out: dist/secondclass-plus
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Build
+        run: bun build --compile --target=${{ matrix.target }} src/quick.ts --outfile ${{ matrix.out }}
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          chmod +x "${{ matrix.out }}" || true
+          out=$("${{ matrix.out }}" < /dev/null || true)
+          echo "$out" | head -n 3
+          echo "$out" | grep -q "SecondClass+" && echo "可执行程序正常"
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.out }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: secondclass-plus-${{ matrix.target }}
+          path: ${{ matrix.out }}

@@ -9,14 +9,14 @@
  * token 有效期约 7 天，这里缓存 6 天到 .secondclass/session.json（0600）。
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname } from 'node:path';
 import type { Config } from '../config.ts';
 import { HttpClient, HttpError } from '../http/client.ts';
 import type { Logger } from '../logger.ts';
 import { API_PREFIX, ENDPOINTS } from '../youth/endpoints.ts';
 import type { YouthUserInfo } from '../youth/client.ts';
 import { CasLoginError, casServiceUrl, loginViaCas } from './cas.ts';
-import { parseTokenClaims } from '../core/classify.ts';
+import { stateFile } from '../setup/state-dir.ts';import { parseTokenClaims } from '../core/classify.ts';
 
 export type LoginMethod = 'token' | 'cas' | 'cookie';
 
@@ -72,7 +72,7 @@ export class SessionManager {
     this.config = options.config;
     this.http = options.http ?? new HttpClient(undefined, options.log);
     this.log = options.log;
-    this.cachePath = resolve(options.cachePath ?? '.secondclass/session.json');
+    this.cachePath = options.cachePath ?? stateFile('session.json', 'SECONDCLASS_SESSION_FILE');
     this.useCache = options.useCache ?? true;
   }
 

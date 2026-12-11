@@ -1,7 +1,7 @@
 /**
  * 本机首次配置页面（仅监听 127.0.0.1，带一次性令牌）。
  *
- * 打开 → 填学号密码 → 服务端当场做一次 CAS 登录校验 → 成功就写本地凭据文件，
+ * 打开 → 填学号密码 → 服务端当场做一次 CAS 登录校验 → 成功就只保存 token（不存密码），
  * 页面显示成功并可自动关闭。密码只用于这一次请求，不落盘、不打日志。
  */
 
@@ -65,7 +65,7 @@ export function renderSetupPage(options: SetupPageOptions): string {
       <div class="msg" id="msg"></div>
     </form>
     <div class="hint">
-      凭据保存位置：<code>.secondclass/credentials.json</code>（权限 600）。<br>
+      登录态保存位置：<code>~/.secondclass/token.json</code>（权限 600，不含密码）。<br>
       想改用环境变量，可在 <code>.env</code> 里填写 <code>YOUTH_USERNAME</code> / <code>YOUTH_PASSWORD</code>。
     </div>
   </div>

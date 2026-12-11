@@ -33,7 +33,7 @@ import {
 } from './model/credits.ts';
 
 import { convertSunrun, formatSunrunExtra, parseSunrunRecords, type SunrunRun } from './sunrun/convert.ts';
-import { fetchSunrun, hasSunrunCredentials } from './sunrun/client.ts';
+import { fetchSunrun, hasSunrunCredentials, SunrunError } from './sunrun/client.ts';
 
 // 纯逻辑（状态归类、时间解析、公示名单判定）统一放在 core/classify.ts，
 // 与 WebView 注入脚本共用同一份实现，避免两边算法漂移。
@@ -239,7 +239,11 @@ export class CreditService {
       }
       return snapshot.runs;
     } catch (error) {
-      warnings.push(`阳光跑自动抓取失败：${(error as Error).message}`);
+      const advice =
+        error instanceof SunrunError && ['oauth', 'token', 'expired', 'credentials'].includes(error.stage)
+          ? '（阳光跑登录态通常只有几小时到一天，重新 npm run login 即可）'
+          : '';
+      warnings.push(`阳光跑自动抓取失败：${(error as Error).message}${advice}`);
       return undefined;
     }
   }

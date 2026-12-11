@@ -13,19 +13,20 @@ import { dirname, resolve } from 'node:path';
 import type { Server } from 'node:http';
 import { loadConfig, ConfigError, type Config } from './config.ts';
 import { createLogger, type Logger } from './logger.ts';
-import { displayWidth } from './term.ts';
+import { displayWidth, readLine } from './term.ts';
 import { CreditService } from './service.ts';
 import { formatSummaryText, formatSummaryCompact, type CreditSummary } from './model/credits.ts';
-import { toApiPayload, serve } from './api/server.ts';
+import { toApiPayload, serve, VERSION } from './api/server.ts';
 import { LoginError, SessionManager } from './auth/index.ts';
 import { YouthApiError } from './youth/client.ts';
 import { createDemoService } from './demo.ts';
 import { openBrowser } from './setup/open-browser.ts';
 import { clearStoredCredentials } from './setup/credentials.ts';
 import { clearStoredToken, saveStoredToken } from './setup/token-store.ts';
+import { ensureStateDir } from './setup/state-dir.ts';
 import { BrowserLoginError, loginWithBrowser } from './setup/browser-login.ts';
 import { convertSunrun, formatSunrunExtra, parseSunrunRecords } from './sunrun/convert.ts';
-import { exchangeSunrunCode, fetchSunrun, SUNRUN_AUTHORIZE_URL } from './sunrun/client.ts';
+import { exchangeSunrunCode, fetchSunrun, SunrunError, SUNRUN_AUTHORIZE_URL } from './sunrun/client.ts';
 
 interface Flags {
   json: boolean;
@@ -100,9 +101,85 @@ function waitForShutdown(server: Server, log: Logger): Promise<void> {
 }
 
 async function main(): Promise<number> {
-  const [, , command = 'summary', ...rest] = process.argv;
-  const flags = parseFlags(rest);
+  // 用户目录下的状态目录：第一次运行就建好，避免“跑完没目录”的困惑
+  ensureStateDir();
 
+  const hasArgs = process.argv.length > 2;
+  const wantMenu = process.stdin.isTTY || process.env.SECONDCLASS_MENU === '1';
+  if (!hasArgs && wantMenu) {
+    // 双击 exe 打开：进交互菜单，窗口不会一闪而过
+    return interactiveMenu();
+  }
+  if (!hasArgs) {
+    printUsage();
+    return 0;
+  }
+
+  const [, , command = 'summary', ...rest] = process.argv;
+  return runCommand(command, parseFlags(rest));
+}
+
+function printUsage(): void {
+  console.log(`SecondClass+ ${VERSION}
+
+用法：secondclass-plus <命令> [选项]
+
+  summary     查看学时（默认命令）
+  login       浏览器登录，取回 token
+  serve       启动本地 HTTP 服务（默认 http://127.0.0.1:48231）
+  sunrun      阳光跑折算体学时
+  probe       抓取接口原始响应，便于排查
+  logout      清理本地登录态
+
+选项：--json / --data / --refresh / --demo / --password / --runs <file> / --out <file>
+
+不带参数运行会进入交互菜单（双击 exe 即可）。`);
+}
+
+/** 双击 exe 时的交互菜单。 */
+async function interactiveMenu(): Promise<number> {
+  const choices: Record<string, { label: string; command: string; flags?: string[] }> = {
+    '1': { label: '查看学时', command: 'summary' },
+    '2': { label: '启动本地服务（Ctrl+C 停止）', command: 'serve' },
+    '3': { label: '登录（浏览器）', command: 'login' },
+    '4': { label: '阳光跑折算', command: 'sunrun' },
+    '5': { label: '抓取接口原始响应（排查用）', command: 'probe' },
+  };
+
+  // 不用 node:readline：Bun 在 Windows 控制台会 setRawMode EPERM
+  for (;;) {
+    console.log(`\nSecondClass+ ${VERSION}`);
+    for (const [key, item] of Object.entries(choices)) console.log(`  ${key}) ${item.label}`);
+    console.log('  q) 退出');
+    const answer = (await readLine('\n请选择：')).trim().toLowerCase();
+
+    if (answer === 'q' || answer === 'quit') return 0;
+    const choice = choices[answer];
+    if (!choice) {
+      console.log('没有这个选项，请输入 1-5 或 q。');
+      continue;
+    }
+
+    try {
+      await runCommand(choice.command, parseFlags(choice.flags ?? []));
+    } catch (error) {
+      reportError(error);
+    }
+    await readLine('\n按回车回到菜单…');
+  }
+}
+
+/** 供最小入口（src/quick.ts）复用：只跑 login / summary。 */
+export async function runQuick(command: 'login' | 'summary'): Promise<number> {
+  return runCommand(command, parseFlags([]));
+}
+
+/** 最小入口的密码兜底：本机表单登录（浏览器方式不可用时）。 */
+export async function runQuickPasswordLogin(): Promise<number> {
+  return runCommand('login', { ...parseFlags([]), password: true });
+}
+
+async function runCommand(command: string, flags: Flags): Promise<number> {
   let config: Config;
   try {
     // serve / login / sunrun 允许无凭据运行（sunrun 只是本地换算）
@@ -143,6 +220,9 @@ async function main(): Promise<number> {
       return 0;
     } catch (error) {
       console.error('✖ 阳光跑获取失败：' + (error as Error).message);
+      if (error instanceof SunrunError && ['oauth', 'token', 'expired', 'credentials'].includes(error.stage)) {
+        console.error('  → 阳光跑登录态很短（通常几小时到一天），重新跑一次 npm run login 即可');
+      }
       console.error('  也可以先用 --runs <file> 从本地记录换算');
       return 1;
     }
@@ -217,9 +297,14 @@ async function main(): Promise<number> {
     } catch (error) {
       if (error instanceof BrowserLoginError) {
         console.error('✖ ' + error.message);
-        if (error.stage !== 'timeout') {
-          console.error('可以改用：npm run login -- --password（在网页里填学号密码，会存到本机）');
+        // 浏览器方式不可用（Bun 编译产物在 Windows 上偶发拉不起 Chromium）时，
+        // 自动退回本机表单登录，保证还能把学时用起来。
+        const fallbackable = ['cdp-unavailable', 'browser-exited', 'profile-dir'].includes(error.stage);
+        if (fallbackable) {
+          console.error('\n浏览器方式不可用，改用本机表单登录（密码只填在本机页面里）。\n');
+          return runPasswordLogin(config, log);
         }
+        console.error('可以改用：npm run login -- --password（在网页里填学号密码，会存到本机）');
         return 1;
       }
       throw error;

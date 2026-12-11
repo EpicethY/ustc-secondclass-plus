@@ -46,19 +46,24 @@
 
 ## 快速开始
 
-前置：Node.js ≥ 22.18（本项目直接运行 TypeScript，无需打包机；`node -v` 检查）。
+**不需要安装 Node**：下载 `secondclass-plus.exe`，双击打开即可。
 
-```bash
-# 两个地址内容一致，任选其一（校内用 git.ustc 更快）
-git clone https://github.com/EpicethY/ustc-secondclass-plus.git SecondClass+
-# git clone https://git.ustc.edu.cn/epicethy/secondclass-plus.git SecondClass+
+它只做两件事——**登录**和**看学时**：
 
-cd SecondClass+
-npm run login      # ① 用本机浏览器打开学校登录页，登录后自动取回 token
-npm run summary    # ② 看结果（终端里直接打印各模块学时）
+1. 从 [Releases](https://github.com/EpicethY/ustc-secondclass-plus/releases) 下载
+   `secondclass-plus.exe`（Windows x64，约 110 MB，单文件无依赖）；
+2. **双击**它 → 选 `1` 登录：会打开一个**本机页面**（`127.0.0.1`），在里面填学号密码；
+   服务端拿去登一次统一身份认证，**只保存 token，不保存密码**；
+3. 回到菜单选 `2` 查看学时。
+
+```
+SecondClass+ 0.2.1
+  1) 登录（本机表单，只保存 token）
+  2) 查看学时
+  q) 退出
 ```
 
-`npm run summary` 的输出长这样：
+输出长这样：
 
 ```
 德：本学年 4（+0）| 已报名但未结束 0 | 总 22
@@ -69,18 +74,42 @@ npm run summary    # ② 看结果（终端里直接打印各模块学时）
 总学时：103.5（+9.5）（已发放 103.5，本学年 14）
 ```
 
-`npm run login` 的做法是「借你本机已有的浏览器，不碰密码」：
+也可以在命令行里用（同一份 exe，同样只有两个命令）：
+
+```powershell
+secondclass-plus.exe login            # 本机表单登录（推荐，只保存 token）
+secondclass-plus.exe login --browser  # 借临时浏览器登录（个别机器会被安全软件拦截）
+secondclass-plus.exe summary          # 看学时
+```
+
+> 登录态与缓存在 `~/.secondclass/`；如果这个目录被系统策略拦住，会自动退到
+> `%LOCALAPPDATA%\SecondClass+` 或当前目录的 `.secondclass`（也可用 `SECONDCLASS_HOME` 指定）。
+> `token` 约 7 天过期；阳光跑的登录态更短（几小时到一天），过期会提示重新登录。
+
+> 想用本地 HTTP 服务（`serve`）、阳光跑单独查看（`sunrun`）、排查（`probe`）等完整功能，
+> 用源码版或编译完整版：`npm run build:exe:full`（见 [不装 Node 也能用](#不装-node-也能用单文件可执行程序)）。
+
+**登录的做法是「借你本机已有的浏览器，不碰密码」**：
 
 1. 用**临时配置目录**启动 Edge / Chrome（不影响你日常浏览器的登录状态）；
 2. 打开学校统一身份认证页（service 指向青春科大），你在**学校自己的页面**里完成登录（含二次验证）；
 3. 登录成功后通过 DevTools 协议读回页面 localStorage 里的 token，存到
-   `.secondclass/token.json`，然后关掉这个临时浏览器、删掉临时配置。
+   `~/.secondclass/token.json`（用户目录，exe 放哪都能读到），然后关掉这个临时浏览器、删掉临时配置。
 
 密码全程只进学校页面，本项目不接收、不保存。代价是 **token 约 7 天过期**，到期后
-重新执行一次 `npm run login` 即可（不会自动弹窗，需要时再登录）。
+重新登录一次即可（不会自动弹窗，需要时再登录）。
 
-> 这条链路已在 Edge 158 上实测通过；换机器或报错时先跑 `npm run smoke:browser` 自检
-> （不需要账号，纯本地假页面）。
+> 这条链路已在 Edge 158 上实测通过；换机器或报错时可先跑 `npm run smoke:browser` 自检
+> （需要源码环境，纯本地假页面，不需要账号）。
+
+### 用源码运行（需要 Node.js ≥ 22.18）
+
+```bash
+git clone https://github.com/EpicethY/ustc-secondclass-plus.git SecondClass+
+cd SecondClass+
+npm run login      # ① 用本机浏览器打开学校登录页，登录后自动取回 token
+npm run summary    # ② 看结果
+```
 
 ```bash
 npm run summary            # 终端里看结果
@@ -93,13 +122,45 @@ node src/cli.ts summary --demo   # 没有账号也能看效果
 **兜底方案**（没有 Chromium、或安全软件拦了调试端口）：
 
 ```bash
-npm run login -- --password   # 打开本机表单页，填学号密码，存 .secondclass/credentials.json
+npm run login -- --password   # 打开本机表单页，填学号密码；只保存 token，不存密码
 ```
 
 这种方式会把密码存在本机文件里（600），好处是可以自动续期、不用每 7 天重登。
 
 > 也可以完全不用登录命令：复制 `.env.example` 为 `.env` 并填写 `YOUTH_USERNAME` /
 > `YOUTH_PASSWORD` / `YOUTH_TOKEN` 任意一组，优先级最高。
+
+## 不装 Node 也能用（单文件可执行程序）
+
+`secondclass-plus.exe` 是**最小版**，只包含 `login` 和 `summary` 两个命令，双击即可用：
+
+```bash
+npm install -g bun        # 只有构建时需要 Bun，一次性
+npm run build:exe         # → dist/secondclass-plus.exe（Windows x64，约 110 MB）
+```
+
+编译**完整版**（多出 `serve` / `sunrun` / `probe` / `logout`，行为与 `node src/cli.ts` 一致）：
+
+```bash
+npm run build:exe:full    # → dist/secondclass-plus-full.exe
+```
+
+```powershell
+.\dist\secondclass-plus-full.exe login
+.\dist\secondclass-plus-full.exe summary
+.\dist\secondclass-plus-full.exe serve      # http://127.0.0.1:48231
+.\dist\secondclass-plus-full.exe sunrun
+```
+
+说明：
+
+- 体积来自内置的 JS 运行时（Bun），换来的是**零依赖**：拷走一个 exe 就能跑；
+- **登录态跟着用户走**：token、凭据、阳光跑缓存都在 `~/.secondclass/`，所以 exe 放在任何目录
+  （包括 U 盘、桌面临时目录）都能用同一份登录态；旧版本的 `./.secondclass/` 会在首次运行时自动迁移；
+- 跨平台各编各的（Bun 交叉编译按平台出产物）：
+  `bun build --compile --target=bun-linux-x64 src/cli.ts --outfile dist/secondclass-plus`
+  （macOS 用 `bun-darwin-arm64` / `bun-darwin-x64`）；
+- 只用 Node 的用户什么都不用改，原来的 `npm run …` 照旧。
 
 ## 配置项（.env）
 
@@ -109,8 +170,8 @@ npm run login -- --password   # 打开本机表单页，填学号密码，存 .s
 | `YOUTH_PASSWORD` | 二选一 | 统一身份认证密码 |
 | `YOUTH_TOKEN` | 可选 | 浏览器里的 `X-Access-Token`，填了就跳过登录 |
 | `YOUTH_CAS_COOKIE` | 可选 | 统一身份认证会话 Cookie，作为登录兜底 |
-| `SECONDCLASS_CREDENTIALS` | 否 | 本机凭据文件路径，默认 `.secondclass/credentials.json` |
-| `SECONDCLASS_TOKEN_FILE` | 否 | 本机 token 文件路径，默认 `.secondclass/token.json` |
+| `SECONDCLASS_CREDENTIALS` | 否 | 本机凭据文件路径，默认 `~/.secondclass/credentials.json` |
+| `SECONDCLASS_TOKEN_FILE` | 否 | 本机 token 文件路径，默认 `~/.secondclass/token.json` |
 | `SECONDCLASS_NO_OPEN` | 否 | 设 `1` 时不自动拉起浏览器（远程终端/无界面环境），只打印配置页地址 |
 | `SUNRUN_RUNS` | 否 | 阳光跑记录的本地 JSON 路径；填了就用文件，不再自动抓取 |
 | `SUNRUN_AUTO` | 否 | 是否自动从智慧体测抓取阳光跑记录，默认 `1`（需要学号密码），设 `0` 关闭 |
@@ -337,17 +398,20 @@ node src/cli.ts summary --json | jq -r .compact
 1. 用统一身份认证账号建立 CAS 会话；
 2. 走 CAS OAuth2 授权码（`client_id=ZHTZCSXT`）→ `/sunshine/login/ustc/loginRedirect` 换内部 code；
 3. `POST /sunshine/login/getTokenByCode` 换 `SPE-TOKEN`（缓存到
-   `.secondclass/sunrun-cache.json`，按 JWT `exp` 复用，过期自动重登）；
+   `~/.secondclass/sunrun-cache.json`，按 JWT `exp` 复用，过期自动重登）；
 4. `POST /sunshine/h5/studentTask/listStudentTask` 取任务 →
    `POST /sunshine/h5/studentHome/getRunningRecord`（`period=3` 学期）取逐次记录。
 
 只需要一次登录，**不需要保存密码**：
 
 - 用 `npm run login` 时，浏览器登录成功后会**顺带走一次阳光跑 OAuth**，直接把 `SPE-TOKEN`
-  存进 `.secondclass/sunrun-cache.json`（推荐，最稳——此刻浏览器里的会话一定有效）；
+  存进 `~/.secondclass/sunrun-cache.json`（推荐，最稳——此刻浏览器里的会话一定有效）；
   同时也会保存统一身份认证的会话 Cookie 作为兼容路径；
-- 或者用 `npm run login -- --password` 保存密码，程序自己登 CAS；
+- 或者用 `npm run login -- --password`：本机表单里填一次学号密码，程序自己登 CAS（只保存 token）；
 - 都没有时不会自动抓取，`体` 行尾不显示折算（可用 `--sunrun <file>` 兜底）。
+
+> **登录态很短**：阳光跑那边的登录信息在平台侧只有几小时到一天（远短于本项目的 7 天 token），
+> 失效后 `sunrun` / `summary` 会明确提示“请重新登录”，重跑一次 `npm run login` 即可。
 
 ### 离线兜底
 

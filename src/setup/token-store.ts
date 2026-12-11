@@ -7,7 +7,8 @@
  * 优先级：环境变量 YOUTH_TOKEN > 本机 token 文件 > 本机账号密码文件 > 未配置
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname } from 'node:path';
+import { stateFile } from './state-dir.ts';
 
 export interface StoredToken {
   token: string;
@@ -24,8 +25,9 @@ export interface StoredToken {
 
 export const DEFAULT_TOKEN_PATH = '.secondclass/token.json';
 
+/** 默认路径在用户目录（~/.secondclass/token.json），兼容旧的相对路径 */
 export function tokenPath(): string {
-  return resolve(process.env.SECONDCLASS_TOKEN_FILE ?? DEFAULT_TOKEN_PATH);
+  return stateFile('token.json', 'SECONDCLASS_TOKEN_FILE');
 }
 
 export function loadStoredToken(path = tokenPath()): StoredToken | undefined {

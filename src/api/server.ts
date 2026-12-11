@@ -30,7 +30,7 @@ import { YouthApiError } from '../youth/client.ts';
 import { convertSunrun } from '../sunrun/convert.ts';
 import { buildSunrunPayload, fetchSunrun, hasSunrunCredentials, SunrunError } from '../sunrun/client.ts';
 import type { SummaryProvider } from '../demo.ts';
-import { saveStoredCredentials } from '../setup/credentials.ts';
+import { saveStoredToken } from '../setup/token-store.ts';
 import { renderSetupPage } from '../setup/page.ts';
 
 export const VERSION = '0.2.1';
@@ -245,13 +245,18 @@ export function createApiServer(deps: ServerDeps): Server {
           };
           const probe = new SessionManager({ config: probeConfig, log, useCache: false });
           const session = await probe.refresh();
-          saveStoredCredentials(username, password);
+          // 只保存 token，不把密码落盘：CAS 登录成功后平台会返回 X-Access-Token
+          saveStoredToken({
+            token: session.token,
+            ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
+            ...(session.userInfo?.username ? { username: session.userInfo.username } : { username }),
+            source: 'form',
+          });
           // 重新载入配置与业务服务，不用重启进程
           currentConfig = loadConfig({ requireAuth: false });
           currentService = new CreditService({ config: currentConfig, log });
-          void session;
           onConfigured?.(username);
-          log.info(`已保存本机凭据：${username}`);
+          log.info(`已保存登录 token（密码未存盘）：${username}`);
           sendJson(res, 200, { ok: true, username }, cors);
           finish(200);
           return;
@@ -385,6 +390,7 @@ export function createApiServer(deps: ServerDeps): Server {
           finish(200);
         } catch (error) {
           const stage = error instanceof SunrunError ? error.stage : undefined;
+          const expired = stage !== undefined && ['oauth', 'token', 'expired', 'credentials'].includes(stage);
           sendJson(
             res,
             502,
@@ -393,6 +399,7 @@ export function createApiServer(deps: ServerDeps): Server {
                 code: 'sunrun_error',
                 message: (error as Error).message,
                 ...(stage ? { detail: stage } : {}),
+                ...(expired ? { hint: '阳光跑登录态通常几小时到一天就失效，重新登录：npm run login' } : {}),
               },
             },
             cors,

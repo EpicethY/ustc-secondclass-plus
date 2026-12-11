@@ -138,6 +138,15 @@ test('HTTP 接口结构：buildSunrunPayload 给出任务、逐次记录与折�
   assert.ok(JSON.stringify(payload).includes('"fetchedAt"'));
 });
 
+test('登录态失效时给出重新登录的建议', async () => {
+  const { SUNRUN_RELOGIN_HINT, SunrunError } = await import('../src/sunrun/client.ts');
+  assert.match(SUNRUN_RELOGIN_HINT, /重新登录/);
+  assert.match(SUNRUN_RELOGIN_HINT, /npm run login/);
+  const error = new SunrunError(SUNRUN_RELOGIN_HINT, 'expired');
+  assert.equal(error.stage, 'expired');
+  assert.match(error.message, /几小时到一天/);
+});
+
 test('展示行追加阳光跑折算，且不改变「总」', () => {
   const conversion = convertSunrun([...many(30, 5), run(4.25)]);
   const summary = buildSummary({

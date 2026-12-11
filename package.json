@@ -32,13 +32,15 @@
     "probe": "node src/cli.ts probe",
     "build": "tsc -p tsconfig.json && npm run build:collector",
     "build:collector": "tsc -p tsconfig.collector.json && node scripts/collector-bundle.mjs",
+    "build:exe": "bun build --compile src/quick.ts --outfile dist/secondclass-plus.exe",
     "check:collector": "node scripts/check-collector.mjs",
     "smoke:collector": "node scripts/smoke-collector.mjs",
     "smoke:setup": "node scripts/smoke-setup.mjs",
     "smoke:browser": "node scripts/smoke-browser-login.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.collector.json --noEmit",
-    "test": "node --test test/credits.test.ts test/platform.test.ts test/collector.test.ts test/setup.test.ts test/token.test.ts test/progress.test.ts test/sunrun.test.ts",
-    "sunrun": "node src/cli.ts sunrun"
+    "test": "node --test test/credits.test.ts test/platform.test.ts test/collector.test.ts test/setup.test.ts test/token.test.ts test/progress.test.ts test/sunrun.test.ts test/state-dir.test.ts",
+    "sunrun": "node src/cli.ts sunrun",
+    "build:exe:full": "bun build --compile src/cli.ts --outfile dist/secondclass-plus-full.exe"
   },
   "keywords": [
     "ustc",

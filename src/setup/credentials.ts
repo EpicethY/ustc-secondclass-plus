@@ -2,12 +2,13 @@
  * 本机凭据存储。
  *
  * 首次运行不必手动编辑 .env：访问本机设置页填一次学号密码，校验通过后
- * 以 0600 权限存到 `.secondclass/credentials.json`；此后启动自动读取。
+ * 以 0600 权限存到 `~/.secondclass/credentials.json`；此后启动自动读取。
  *
  * 优先级：环境变量 / .env  >  本地凭据文件  >  未配置
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname } from 'node:path';
+import { stateFile } from './state-dir.ts';
 
 export interface StoredCredentials {
   username: string;
@@ -15,10 +16,11 @@ export interface StoredCredentials {
   savedAt: number;
 }
 
-export const DEFAULT_CREDENTIALS_PATH = '.secondclass/credentials.json';
+export const DEFAULT_CREDENTIALS_PATH = '~/.secondclass/credentials.json';
 
+/** 默认路径在用户目录，兼容旧的相对路径 */
 export function credentialsPath(): string {
-  return resolve(process.env.SECONDCLASS_CREDENTIALS ?? DEFAULT_CREDENTIALS_PATH);
+  return stateFile('credentials.json', 'SECONDCLASS_CREDENTIALS');
 }
 
 export function loadStoredCredentials(path = credentialsPath()): StoredCredentials | undefined {

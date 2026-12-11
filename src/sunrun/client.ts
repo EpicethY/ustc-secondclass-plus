@@ -11,13 +11,14 @@
  * 只读：不报名、不打卡，也不碰跑步任务本身。
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname } from 'node:path';
 import type { Config } from '../config.ts';
 import { HttpClient } from '../http/client.ts';
 import type { Logger } from '../logger.ts';
 import { loginViaCas } from '../auth/cas.ts';
 import { formatSunrunExtra, type SunrunConversion, type SunrunRun } from './convert.ts';
 import { loadStoredToken } from '../setup/token-store.ts';
+import { stateFile } from '../setup/state-dir.ts';
 
 const TC = 'https://tc.ustc.edu.cn';
 /** 阳光跑的 CAS OAuth2 授权地址（登录时可让浏览器直接走这条链）。 */
@@ -26,8 +27,6 @@ export const SUNRUN_AUTHORIZE_URL =
   encodeURIComponent('https://tc.ustc.edu.cn/sunshine/login/ustc/loginRedirect');
 
 const DEFAULT_AUTHORIZE = SUNRUN_AUTHORIZE_URL;
-
-const CACHE_FILE = '.secondclass/sunrun-cache.json';
 
 export interface SunrunSnapshot {
   taskId?: string;
@@ -75,6 +74,10 @@ export function buildSunrunPayload(snapshot: SunrunSnapshot, conversion: SunrunC
   };
 }
 
+/** 阳光跑登录态失效时给用户的建议（平台侧有效期很短，通常是几小时到一天）。 */
+export const SUNRUN_RELOGIN_HINT =
+  '阳光跑登录态已失效（平台侧有效期很短，通常几小时到一天），请重新登录：npm run login（或直接运行 secondclass-plus login）';
+
 export class SunrunError extends Error {
   override name = 'SunrunError';
   readonly stage: string;
@@ -90,8 +93,9 @@ interface CachePayload {
   taskId?: string;
 }
 
+/** 缓存文件放在用户目录（~/.secondclass/sunrun-cache.json） */
 function cachePath(): string {
-  return resolve(process.env.SECONDCLASS_SUNRUN_CACHE ?? CACHE_FILE);
+  return stateFile('sunrun-cache.json', 'SECONDCLASS_SUNRUN_CACHE');
 }
 
 function loadCache(): CachePayload | undefined {
@@ -215,7 +219,7 @@ async function loginSunshine(config: Config, log?: Logger): Promise<CachePayload
       break;
     }
   }
-  if (!oauthCode) throw new SunrunError('没能拿到 CAS 授权码（登录态可能失效）', 'oauth');
+  if (!oauthCode) throw new SunrunError('没能拿到 CAS 授权码。' + SUNRUN_RELOGIN_HINT, 'oauth');
 
   // 3. loginRedirect 换内部 code
   const redirect = await http.request(
@@ -301,7 +305,7 @@ export async function fetchSunrun(
 function fetchSunrunUncached(config: Config, log?: Logger): Promise<SunrunSnapshot> {
   return withToken(config, log, async (http, token) => {
     const tasks = await request({ http, method: 'POST', path: '/sunshine/h5/studentTask/listStudentTask', body: {}, token });
-    if (tasks.code === 990002) throw new SunrunError('登录已过期', 'expired');
+    if (tasks.code === 990002) throw new SunrunError(SUNRUN_RELOGIN_HINT, 'expired');
     const list = Array.isArray(tasks.data) ? (tasks.data as Record<string, unknown>[]) : [];
     const task = list[0];
     if (!task) throw new SunrunError('没有查到阳光跑任务（本学期可能还没开始）', 'no-task');
@@ -314,7 +318,7 @@ function fetchSunrunUncached(config: Config, log?: Logger): Promise<SunrunSnapsh
       token,
       body: { taskId, period: 3, pageNum: 1, pageSize: 200 },
     });
-    if (record.code === 990002) throw new SunrunError('登录已过期', 'expired');
+    if (record.code === 990002) throw new SunrunError(SUNRUN_RELOGIN_HINT, 'expired');
     if (record.code !== 200) {
       throw new SunrunError(`跑步记录查询失败：${record.message ?? record.code}`, 'record');
     }

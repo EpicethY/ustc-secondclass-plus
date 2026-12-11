@@ -23,3 +23,43 @@ export function displayWidth(text: string): number {
   }
   return width;
 }
+
+/**
+ * 读一行终端输入。
+ *
+ * 不用 `node:readline`：Bun 的实现在 Windows 控制台上会 `setRawMode failed with errno: 1`，
+ * 编译成 exe 后菜单直接崩。这里直接在 stdin 上按 `\n` 切行，不碰 raw mode。
+ */
+export function readLine(prompt: string): Promise<string> {
+  process.stdout.write(prompt);
+  return new Promise((resolve) => {
+    let buffer = '';
+    let settled = false;
+
+    const finish = (line: string) => {
+      if (settled) return;
+      settled = true;
+      process.stdin.off('data', onData);
+      process.stdin.off('end', onEnd);
+      try {
+        process.stdin.pause();
+      } catch {
+        /* ignore */
+      }
+      resolve(line);
+    };
+
+    const onData = (chunk: Buffer | string) => {
+      buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+      const newline = buffer.indexOf('\n');
+      if (newline >= 0) finish(buffer.slice(0, newline).replace(/\r$/, ''));
+    };
+    // 管道输入读完就当作退出
+    const onEnd = () => finish('q');
+
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', onData);
+    process.stdin.on('end', onEnd);
+    process.stdin.resume();
+  });
+}

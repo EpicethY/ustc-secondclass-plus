@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Logger } from '../logger.ts';
 import { parseTokenClaims } from '../core/classify.ts';
+import { ensureStateDir, stateDir } from './state-dir.ts';
 
 export interface BrowserLoginOptions {
   /** 学校 CAS 登录页地址（默认 id.ustc.edu.cn） */
@@ -305,34 +306,73 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
 
   // 浏览器偶发启动失败（安全软件扫描新配置目录、端口被占）时重试几次
   const launch = async (): Promise<boolean> => {
-    profile = fs.mkdtempSync(path.join(os.tmpdir(), 'scp-login-'));
+    // 不用 fs.mkdtempSync：Bun 的实现在 Windows 上会抛 EPERM；改为自建唯一目录。
+    // 位置优先放 ~/.secondclass（肯定可写），被安全软件拦时再退回系统临时目录。
+    const unique = `login-${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    profile = '';
+    ensureStateDir();
+    // 依次尝试：状态目录 → 系统临时目录 → 当前目录（安全软件常拦前两个）
+    for (const base of [stateDir(), os.tmpdir(), process.cwd()]) {
+      const candidate = path.join(base, unique);
+      try {
+        fs.mkdirSync(candidate, { recursive: true });
+        profile = candidate;
+        break;
+      } catch (error) {
+        log?.debug(`临时配置目录创建失败（${candidate}）：${(error as Error).message}`);
+      }
+    }
+    if (!profile) {
+      throw new BrowserLoginError(
+        '创建浏览器临时配置目录失败（可能被安全软件拦截）。可以改用 npm run login -- --password',
+        'profile-dir',
+      );
+    }
     debugPort = 9300 + Math.floor(Math.random() * 500);
-    child = spawn(
-      browser,
-      [
-        ...(options.headless ? ['--headless=new'] : []),
-        `--remote-debugging-port=${debugPort}`,
-        `--user-data-dir=${profile}`,
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--disable-features=Translate,MediaRouter',
-        // Node 的 WebSocket 会带 Origin 头，Chromium 默认拒绝这类 CDP 连接
-        '--remote-allow-origins=*',
-        ...(options.headless ? [] : ['--new-window']),
-        loginUrl,
-      ],
-      { stdio: 'ignore', detached: true },
-    );
+    const args = [
+      ...(options.headless ? ['--headless=new'] : []),
+      `--remote-debugging-port=${debugPort}`,
+      `--user-data-dir=${profile}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-features=Translate,MediaRouter',
+      // Node 的 WebSocket 会带 Origin 头，Chromium 默认拒绝这类 CDP 连接
+      '--remote-allow-origins=*',
+      ...(options.headless ? [] : ['--new-window']),
+      loginUrl,
+    ];
+
+    // Bun 编译产物在 Windows 上偶尔拉不起 Chromium（0x80000003 崩溃），
+    // 调用方会在失败后退回本机表单登录。
+    child = spawn(browser, args, { stdio: 'ignore', detached: true });
     child.unref();
-    child.on('error', () => {
-      /* 启动失败在下面的端点轮询里会体现 */
+    child.on('error', (error) => {
+      // 启动失败在下面的端点轮询里会体现，但把原因记下来方便排查
+      log?.debug(`浏览器进程启动失败：${(error as Error).message}`);
     });
     log?.debug(`已启动浏览器：${browser}（调试端口 ${debugPort}）`);
 
-    for (let i = 0; i < 40; i++) {
-      await sleep(300);
+    for (let i = 0; i < 20; i++) {
+      await sleep(750);
       try {
         await fetchJson(`http://127.0.0.1:${debugPort}/json/version`);
+        // 命令行里的 URL 经常被 Edge 的单实例逻辑吞掉（结果停在 about:blank）。
+        // 先看有没有已打开登录页的标签；没有就把现有的空白页直接导航过去（比开新标签可靠）。
+        let hasLoginPage = false;
+        const origin = new URL(loginUrl).origin;
+        try {
+          const targets = await fetchJson<PageTarget[]>(`http://127.0.0.1:${debugPort}/json/list`);
+          hasLoginPage = targets.some((t) => t.type === 'page' && t.url.startsWith(origin));
+        } catch {
+          /* 读不到就当作没有 */
+        }
+        if (!hasLoginPage) {
+          const navigated = await navigateFirstPage(debugPort, loginUrl, log);
+          if (!navigated) {
+            const opened = await openTab(debugPort, loginUrl);
+            log?.debug(opened ? '已通过 /json/new 打开登录页' : '打开登录页失败，退回命令行参数');
+          }
+        }
         return true;
       } catch {
         /* 继续等 */
@@ -343,7 +383,7 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
 
   try {
     let launched = false;
-    for (let attempt = 1; attempt <= 3 && !launched; attempt++) {
+    for (let attempt = 1; attempt <= 2 && !launched; attempt++) {
       launched = await launch();
       if (!launched) {
         log?.warn(`浏览器第 ${attempt} 次启动未就绪，清理后重试`);
@@ -352,11 +392,12 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
         } catch {
           /* 已退出 */
         }
-        await sleep(500);
+        // 等进程真正退出再删配置目录：删一个还在用的目录会让 Edge 直接崩（0x80000003）
+        await sleep(1500);
         try {
           fs.rmSync(profile, { recursive: true, force: true });
         } catch {
-          /* 忽略 */
+          /* 忽略：删不掉就留着，最后统一清理 */
         }
       }
     }
@@ -370,21 +411,26 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
 
     const deadline = Date.now() + timeoutMs;
     const startedAt = Date.now();
+    // 不靠 child.exitCode 判断：Edge/Chrome 在 Windows 上常会“拉起真正的浏览器后立刻退出外壳进程”，
+    // Bun 编译产物里尤其明显。改为盯调试端点是否还活着（连续失败才认定浏览器已关闭）。
+    let deadChecks = 0;
     while (Date.now() < deadline) {
       await sleep(1000);
       const elapsed = Math.round((Date.now() - startedAt) / 1000);
       if (elapsed % 5 === 0) options.onWait?.(elapsed);
-      if (child && child.exitCode !== null) {
-        throw new BrowserLoginError(
-          '浏览器启动后立刻退出（可能被安全软件、组策略或企业策略拦截了调试端口）',
-          'browser-exited',
-        );
-      }
       let targets: PageTarget[];
       try {
         targets = await fetchJson<PageTarget[]>(`http://127.0.0.1:${debugPort}/json/list`);
+        deadChecks = 0;
       } catch (error) {
         log?.debug(`读取 /json/list 失败：${(error as Error).message}`);
+        deadChecks += 1;
+        if (deadChecks >= 6) {
+          throw new BrowserLoginError(
+            '浏览器在登录完成前关掉了（调试端口已失联），请重试；也可以改用 npm run login -- --password',
+            'browser-exited',
+          );
+        }
         continue;
       }
       const casHost = new URL(casBase).hostname;
@@ -473,6 +519,8 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
     );
   } finally {
     cdp?.close();
+    // 先让浏览器自己退出（外壳进程可能早就退出了，kill 不一定打得到真正的窗口）
+    if (debugPort) await closeViaCdp(debugPort);
     if (child && child.pid) {
       try {
         child.kill();
@@ -489,5 +537,101 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
         await sleep(300);
       }
     }
+  }
+}
+
+/**
+ * 通过 CDP 让浏览器自己关掉（`Browser.close`）。
+ * 外壳进程可能早已退出，但真正的浏览器还在；这比 kill 进程树可靠。
+ */
+async function closeViaCdp(debugPort: number, timeoutMs = 3000): Promise<void> {
+  try {
+    const info = await fetchJson<{ webSocketDebuggerUrl?: string }>(
+      `http://127.0.0.1:${debugPort}/json/version`,
+    );
+    const url = info.webSocketDebuggerUrl;
+    if (!url) return;
+    await new Promise<void>((resolve) => {
+      const ws = new WebSocket(url);
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        try {
+          ws.close();
+        } catch {
+          /* ignore */
+        }
+        resolve();
+      };
+      setTimeout(done, timeoutMs);
+      ws.onopen = () => {
+        try {
+          ws.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+        } catch {
+          done();
+        }
+      };
+      ws.onmessage = done;
+      ws.onerror = done;
+    });
+  } catch {
+    /* 打不开就算了，后面还有 kill 兜底 */
+  }
+}
+
+/**
+ * 用 DevTools HTTP 接口打开一个标签页。
+ * 比把 URL 直接塞给浏览器命令行可靠：Edge/Chrome 有单实例逻辑时会吞掉参数，只留 about:blank。
+ */
+async function openTab(debugPort: number, url: string): Promise<boolean> {
+  const endpoint = `http://127.0.0.1:${debugPort}/json/new?${encodeURIComponent(url)}`;
+  for (const method of ['PUT', 'GET']) {
+    try {
+      const res = await fetch(endpoint, { method });
+      if (res.ok) return true;
+    } catch {
+      /* 换一种方法再试 */
+    }
+  }
+  return false;
+}
+
+/**
+ * 把浏览器里现有的空白页导航到登录页（用页面级 CDP `Page.navigate`）。
+ * 比起开新标签，这招在 Edge 的单实例行为下更可靠：用户看到的那个窗口就是登录页。
+ */
+async function navigateFirstPage(debugPort: number, url: string, log?: Logger): Promise<boolean> {
+  try {
+    const targets = await fetchJson<PageTarget[]>(`http://127.0.0.1:${debugPort}/json/list`);
+    const page = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl && !t.url.startsWith('chrome-extension://'));
+    if (!page?.webSocketDebuggerUrl) return false;
+
+    const session = await CdpSession.connect(page.webSocketDebuggerUrl);
+    try {
+      await session.send('Page.enable').catch(() => undefined);
+      await session.send('Page.navigate', { url });
+      const origin = new URL(url).origin;
+      for (let i = 0; i < 30; i++) {
+        await sleep(300);
+        const res = await session
+          .send<{ result?: { value?: string } }>('Runtime.evaluate', {
+            expression: 'location.href',
+            returnByValue: true,
+          })
+          .catch(() => undefined);
+        const href = res?.result?.value ?? '';
+        if (href.startsWith(origin) || href.includes('/cas/login')) {
+          log?.debug(`已把页面导航到登录页：${href.slice(0, 80)}`);
+          return true;
+        }
+      }
+      return false;
+    } finally {
+      session.close();
+    }
+  } catch (error) {
+    log?.debug(`导航失败：${(error as Error).message}`);
+    return false;
   }
 }
