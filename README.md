@@ -58,7 +58,7 @@
 
 ```
 SecondClass+ 0.2.1
-  1) 登录（本机表单，只保存 token）
+  1) 登录（终端输入学号密码，只保存 token）
   2) 查看学时
   q) 退出
 ```
@@ -77,11 +77,14 @@ SecondClass+ 0.2.1
 也可以在命令行里用（同一份 exe，同样只有两个命令）：
 
 ```powershell
-secondclass-plus.exe login            # 本机表单登录（推荐，只保存 token）
-secondclass-plus.exe login --browser  # 借临时浏览器登录（个别机器会被安全软件拦截）
-secondclass-plus.exe summary          # 看学时
+secondclass-plus.exe login     # 终端输入学号密码（只保存 token，不存密码）
+secondclass-plus.exe summary   # 看学时
 ```
 
+> 编译版只提供**终端登录**。浏览器自动登录（临时配置拉起 Edge 再通过 CDP 读 token）在个别
+> Windows 上会让 Edge 崩溃（`0x80000003`），所以不在 exe 里提供；需要它请用源码版
+> `node src/cli.ts login --browser`。
+>
 > 登录态与缓存在 `~/.secondclass/`；如果这个目录被系统策略拦住，会自动退到
 > `%LOCALAPPDATA%\SecondClass+` 或当前目录的 `.secondclass`（也可用 `SECONDCLASS_HOME` 指定）。
 > `token` 约 7 天过期；阳光跑的登录态更短（几小时到一天），过期会提示重新登录。
@@ -89,18 +92,18 @@ secondclass-plus.exe summary          # 看学时
 > 想用本地 HTTP 服务（`serve`）、阳光跑单独查看（`sunrun`）、排查（`probe`）等完整功能，
 > 用源码版或编译完整版：`npm run build:exe:full`（见 [不装 Node 也能用](#不装-node-也能用单文件可执行程序)）。
 
-**登录的做法是「借你本机已有的浏览器，不碰密码」**：
+**登录就是「终端里填一次学号密码」**：
 
-1. 用**临时配置目录**启动 Edge / Chrome（不影响你日常浏览器的登录状态）；
-2. 打开学校统一身份认证页（service 指向青春科大），你在**学校自己的页面**里完成登录（含二次验证）；
-3. 登录成功后通过 DevTools 协议读回页面 localStorage 里的 token，存到
-   `~/.secondclass/token.json`（用户目录，exe 放哪都能读到），然后关掉这个临时浏览器、删掉临时配置。
+1. 运行时提示 `学号：` 与 `密码：`，输入的每个字符显示为 `·`，明文不会回显、也不经过网页；
+2. 程序拿它向学校统一身份认证 (`id.ustc.edu.cn`) 换一次登录票据，再换成平台的
+   `X-Access-Token`；
+3. **只保存 token，密码不落盘**，存到 `~/.secondclass/token.json`（权限 600）。
 
-密码全程只进学校页面，本项目不接收、不保存。代价是 **token 约 7 天过期**，到期后
+密码只用于这一次登录请求，本项目不保存、不打日志。代价是 **token 约 7 天过期**，到期后
 重新登录一次即可（不会自动弹窗，需要时再登录）。
 
-> 这条链路已在 Edge 158 上实测通过；换机器或报错时可先跑 `npm run smoke:browser` 自检
-> （需要源码环境，纯本地假页面，不需要账号）。
+> 浏览器自动登录（`login --browser`，源码版可用）会拉起临时配置的 Edge 并在页面里登录，
+> 通过 CDP 读回 token；个别 Windows 上会让 Edge 崩溃，所以编译版不提供。
 
 ### 用源码运行（需要 Node.js ≥ 22.18）
 
@@ -572,11 +575,10 @@ npm run smoke:setup      # 自检本机表单配置流程（会真登录一次�
 ## 已知限制
 
 - **只读**：不报名、不提交、不做任何写操作，出错也不会影响你的二课记录。
-- **token 只有 7 天**：`npm run login` 走浏览器取 token，过期后需要重新登录一次
-  （不会自动弹窗）。想长期免登录就用 `--password` 模式或 `.env`。
-- **浏览器模式依赖 Chromium**：需要本机装 Edge 或 Chrome（已在 Edge 158 / Chrome 上实测通过）；
-  少数企业策略或安全软件会拦截调试端口，这时命令会提示改用 `--password`。
-  换机器或报错时先跑 `npm run smoke:browser` 自检。
+- **token 只有 7 天**：登录一次能用约 7 天，过期后重新登录（不会自动弹窗）。
+- **浏览器自动登录在部分 Windows 上会崩**：用临时配置拉起 Edge 再通过 CDP 读 token 时，
+  Edge 可能直接崩溃（`0x80000003`）。源码版（Node）实测可用；**编译版 exe 用终端登录**
+  （密码显示为 `*`，只保存 token）。源码版遇到崩溃时同样用终端登录即可。
 - **首次查询略慢**：需要为每个报名项目补一次项目详情，再为每个公示中项目查一次公示名单
   （并发 6，项目与名单各缓存 30 分钟，整体结果缓存 `CACHE_TTL_SECONDS` 默认 10 分钟）。
 - **依赖平台内部接口**：平台改版时可能失效，用 `npm run probe` 抓原始响应即可定位。

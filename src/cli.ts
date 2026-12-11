@@ -25,6 +25,7 @@ import { clearStoredCredentials } from './setup/credentials.ts';
 import { clearStoredToken, saveStoredToken } from './setup/token-store.ts';
 import { ensureStateDir } from './setup/state-dir.ts';
 import { BrowserLoginError, loginWithBrowser } from './setup/browser-login.ts';
+import { loginWithTerminal } from './setup/terminal-login.ts';
 import { convertSunrun, formatSunrunExtra, parseSunrunRecords } from './sunrun/convert.ts';
 import { exchangeSunrunCode, fetchSunrun, SunrunError, SUNRUN_AUTHORIZE_URL } from './sunrun/client.ts';
 
@@ -35,6 +36,8 @@ interface Flags {
   demo: boolean;
   /** login 的兜底模式：用本机表单存学号密码 */
   password: boolean;
+  /** login 的浏览器模式（临时配置 + CDP 读 token） */
+  browser: boolean;
   /** sunrun 命令读取的跑步记录文件 */
   runs?: string;
   /** summary 临时挂上的阳光跑记录文件 */
@@ -43,7 +46,7 @@ interface Flags {
 }
 
 function parseFlags(argv: string[]): Flags {
-  const flags: Flags = { json: false, data: false, refresh: false, demo: false, password: false };
+  const flags: Flags = { json: false, data: false, refresh: false, demo: false, password: false, browser: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--json') flags.json = true;
@@ -51,6 +54,7 @@ function parseFlags(argv: string[]): Flags {
     else if (a === '--refresh' || a === '-r') flags.refresh = true;
     else if (a === '--demo') flags.demo = true;
     else if (a === '--password' || a === '-p') flags.password = true;
+    else if (a === '--browser' || a === '-b') flags.browser = true;
     else if (a === '--runs') {
       const next = argv[++i];
       if (next) flags.runs = next;
@@ -174,6 +178,30 @@ export async function runQuick(command: 'login' | 'summary'): Promise<number> {
   return runCommand(command, parseFlags([]));
 }
 
+/** 最小入口的终端登录：终端里输入学号密码（隐藏回显），只保存 token。 */
+export async function runQuickTerminalLogin(): Promise<number> {
+  const config = loadConfig({ requireAuth: false });
+  return runTerminalLogin(config, createLogger(config.logLevel));
+}
+
+/** 终端登录（默认的 login 方式）。 */
+async function runTerminalLogin(config: Config, log: Logger): Promise<number> {
+  try {
+    console.log('请在终端里输入学号与密码（只用于登录一次，不会保存）。\n');
+    const result = await loginWithTerminal(config, log);
+    const left = result.expiresAt ? Math.max(0, Math.round((result.expiresAt - Date.now()) / 86400000)) : undefined;
+    console.log(
+      `\n✔ 登录成功（${result.username}）` +
+        (left === undefined ? '' : `，token 约 ${left} 天后过期`) +
+        '。之后直接运行 summary 即可。',
+    );
+    return 0;
+  } catch (error) {
+    console.error('✖ 登录失败：' + (error as Error).message);
+    return 1;
+  }
+}
+
 /** 最小入口的密码兜底：本机表单登录（浏览器方式不可用时）。 */
 export async function runQuickPasswordLogin(): Promise<number> {
   return runCommand('login', { ...parseFlags([]), password: true });
@@ -248,6 +276,8 @@ async function runCommand(command: string, flags: Flags): Promise<number> {
 
   // 登录：默认用本机浏览器打开学校登录页取 token；--password 退回本机表单
   if (command === 'login') {
+    // 默认：终端里输入学号密码（隐藏回显），登录后只保存 token
+    if (!flags.password && !flags.browser) return runTerminalLogin(config, log);
     if (flags.password) return runPasswordLogin(config, log);
 
     try {

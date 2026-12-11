@@ -7,15 +7,14 @@
 import { ensureStateDir } from './setup/state-dir.ts';
 import { readLine } from './term.ts';
 import { VERSION } from './api/server.ts';
-import { runQuick, runQuickPasswordLogin } from './cli.ts';
+import { runQuick, runQuickTerminalLogin } from './cli.ts';
 
 const USAGE = `SecondClass+ ${VERSION}
 
 用法：secondclass-plus <命令>
 
-  login            本机表单登录（推荐：用平时的浏览器填一次学号密码，只保存 token）
-  login --browser  借临时浏览器登录取 token（个别机器上会被安全软件拦截）
-  summary          查看学时（默认）
+  login     在终端输入学号密码（密码不回显），登录后只保存 token
+  summary   查看学时（默认）
 
 这个版本只包含 login 和 summary；本地服务等完整功能请用源码版。`;
 
@@ -25,9 +24,12 @@ async function main(): Promise<number> {
   const command = process.argv[2];
   const sub = process.argv[3];
   if (command === 'login') {
-    // 默认走本机表单：不会启动受控浏览器，最稳
-    if (sub === '--browser' || sub === '-b') return runQuick('login');
-    return runQuickPasswordLogin();
+    if (sub === '--browser' || sub === '-b') {
+      console.error('✖ 编译版不提供浏览器自动登录：在部分 Windows 上会让 Edge 崩溃（0x80000003）。');
+      console.error('  直接运行 secondclass-plus login 在终端里输入即可。');
+      return 2;
+    }
+    return runQuickTerminalLogin();
   }
   if (command === 'summary') return runQuick('summary');
   if (command === undefined) {
@@ -45,7 +47,7 @@ async function interactiveMenu(): Promise<number> {
   // 不用 node:readline：Bun 在 Windows 控制台会 setRawMode EPERM
   for (;;) {
     console.log(`\nSecondClass+ ${VERSION}`);
-    console.log('  1) 登录（本机表单，只保存 token）');
+    console.log('  1) 登录（终端输入学号密码，只保存 token）');
     console.log('  2) 查看学时');
     console.log('  q) 退出');
     const answer = (await readLine('\n请选择：')).trim().toLowerCase();
@@ -57,7 +59,7 @@ async function interactiveMenu(): Promise<number> {
     }
 
     try {
-      await (answer === '1' ? runQuickPasswordLogin() : runQuick('summary'));
+      await (answer === '1' ? runQuickTerminalLogin() : runQuick('summary'));
     } catch (error) {
       console.error('✖ ' + (error instanceof Error ? error.message : String(error)));
     }

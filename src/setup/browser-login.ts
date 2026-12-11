@@ -36,6 +36,12 @@ export interface BrowserLoginOptions {
   onWait?: (seconds: number) => void;
   /** 登录后是否顺带走一次阳光跑 OAuth（填 authorize 地址即启用） */
   sunrunAuthorizeUrl?: string;
+  /**
+   * 浏览器启动方式（仅 Windows 有效）：
+   *   shell（默认）= PowerShell Start-Process，实测在部分机器上才能正常带 URL；
+   *   spawn        = 直接 spawn msedge.exe（作为排错/兜底）
+   */
+  launchVia?: 'shell' | 'spawn';
 }
 
 export interface BrowserLoginResult {
@@ -342,10 +348,24 @@ export async function loginWithBrowser(options: BrowserLoginOptions = {}): Promi
       loginUrl,
     ];
 
-    // Bun 编译产物在 Windows 上偶尔拉不起 Chromium（0x80000003 崩溃），
-    // 调用方会在失败后退回本机表单登录。
-    child = spawn(browser, args, { stdio: 'ignore', detached: true });
-    child.unref();
+    // Windows 上用 PowerShell Start-Process（走 ShellExecute）拉起浏览器：
+    // 实测在部分机器上 node/Bun 的 spawn 会让 Edge 打开 about:blank，
+    // 而 Start-Process 能正常带上 URL 和参数。其它平台仍用 spawn。
+    // 默认仍用 spawn（Node 下实测可用）；Start-Process 作为可选项留作排错。
+    const win32 = process.platform === 'win32';
+    const useShell = win32 && options.launchVia === 'shell';
+    if (useShell) {
+      const quote = (s: string) => `'${s.replace(/'/g, "''")}'`;
+      const psCommand = `Start-Process -FilePath ${quote(browser)} -ArgumentList @(${args.map(quote).join(',')})`;
+      log?.debug(`用 Start-Process 启动浏览器（参数 ${args.length} 个）`);
+      child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCommand], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+    } else {
+      child = spawn(browser, args, { stdio: 'ignore', detached: true });
+      child.unref();
+    }
     child.on('error', (error) => {
       // 启动失败在下面的端点轮询里会体现，但把原因记下来方便排查
       log?.debug(`浏览器进程启动失败：${(error as Error).message}`);
