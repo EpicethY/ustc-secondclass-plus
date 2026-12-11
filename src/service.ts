@@ -8,7 +8,9 @@
  *   项目状态       /item/scItem/queryById?id=… → itemStatus / module / et / validHour
  *
  * 平台页面只展示「已生效」的部分，所以这里额外把两类「在途」数据算出来：
- *   · itemStatus 30（学时公示中）、31（追加学时公示） → pending（显示 (+x)）
+ *   · itemStatus 30（学时公示中）、31（追加学时公示） → pending（显示 (+x)），并核对公示名单
+ *   · itemStatus 33（学时申请中） → 也算 pending，但平台此时没有公示名单，按项目有效学时估算
+ *   · itemStatus 34（学时审核通过） → 已包含在平台已发学时里，不重复计
  *   · itemStatus 26（报名中）、28（报名已结束）且项目未结束 → 已报名但未结束
  */
 import { readFileSync } from 'node:fs';
@@ -394,6 +396,7 @@ export class CreditService {
     const pendingItems: PendingHourItem[] = [];
     const enrolledItems: EnrolledOpenItem[] = [];
     const excluded: string[] = [];
+    const applyingTitles: string[] = [];
     let publicityDisabledNoted = false;
 
     for (const reg of registrations) {
@@ -433,6 +436,17 @@ export class CreditService {
           source: info.statusText.includes('追加') ? 'extra-publicity' : 'project-publicity',
           verifiedByPublicityList: verified?.inList ?? false,
         });
+      } else if (info.category === 'applying') {
+        // 学时申请中：平台还没公示名单（也还没计入已发学时），按项目有效学时估算在途
+        applyingTitles.push(info.title);
+        pendingItems.push({
+          title: info.title,
+          module: info.module,
+          hours: info.hours,
+          status: info.statusText,
+          source: 'credit-apply',
+          verifiedByPublicityList: false,
+        });
       } else if (info.category === 'enrolled-open') {
         const endAt = parsePlatformTime(detail?.et);
         // 项目已过结束时间就算结束，不再计入「未结束」
@@ -451,6 +465,13 @@ export class CreditService {
         `${excluded.length} 个「学时公示中」项目里没有你的公示记录，已不计入：${excluded
           .slice(0, 3)
           .join('、')}${excluded.length > 3 ? ' 等' : ''}`,
+      );
+    }
+    if (applyingTitles.length > 0) {
+      warnings.push(
+        `${applyingTitles.length} 个项目处于「学时申请中」（平台暂无公示名单），已按项目有效学时计入在途：${applyingTitles
+          .slice(0, 3)
+          .join('、')}${applyingTitles.length > 3 ? ' 等' : ''}`,
       );
     }
     return { pendingItems, enrolledItems };

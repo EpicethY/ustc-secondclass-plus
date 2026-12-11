@@ -57,11 +57,17 @@ export const ITEM_STATUS_TEXT: Record<number, string> = {
   40: '结项',
 };
 
-/** 学时已生效（已计入官方学时）。 */
-export const ITEM_STATUS_EFFECTIVE = new Set([32, 33, 34, 40]);
+/** 学时已计入官方学时（平台上已发放）。34 学时审核通过也已经在平台数字里。 */
+export const ITEM_STATUS_EFFECTIVE = new Set([32, 34, 40]);
 
 /** 公示中 / 追加学时公示：学时在途，显示为 (+x)。 */
 export const ITEM_STATUS_PENDING = new Set([30, 31]);
+
+/**
+ * 学时申请中：项目已结束、学时还在走申请流程。
+ * 平台这个阶段**没有**学时公示名单，也还没计入已发学时，所以要按项目有效学时补进在途。
+ */
+export const ITEM_STATUS_APPLYING = new Set([33]);
 
 /** 已报名、项目尚未结束：显示为「已报名但未结束」。 */
 export const ITEM_STATUS_ENROLLED_OPEN = new Set([26, 28]);
@@ -69,13 +75,14 @@ export const ITEM_STATUS_ENROLLED_OPEN = new Set([26, 28]);
 /** 项目已结束（含异常），不再产生新学时。 */
 export const ITEM_STATUS_FINISHED = new Set([-3, 32, 34, 35, 40]);
 
-export type ItemStatusCategory = 'pending' | 'enrolled-open' | 'effective' | 'finished' | 'unknown';
+export type ItemStatusCategory = 'pending' | 'applying' | 'enrolled-open' | 'effective' | 'finished' | 'unknown';
 
 /** 把平台状态码归类。 */
 export function categorizeItemStatus(status: number | string | null | undefined): ItemStatusCategory {
   const code = typeof status === 'string' ? Number(status) : status;
   if (code === undefined || code === null || Number.isNaN(code)) return 'unknown';
   if (ITEM_STATUS_PENDING.has(code)) return 'pending';
+  if (ITEM_STATUS_APPLYING.has(code)) return 'applying';
   if (ITEM_STATUS_ENROLLED_OPEN.has(code)) return 'enrolled-open';
   if (ITEM_STATUS_EFFECTIVE.has(code)) return 'effective';
   if (ITEM_STATUS_FINISHED.has(code)) return 'finished';

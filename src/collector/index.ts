@@ -259,6 +259,16 @@ export async function collect(options: CollectOptions = {}): Promise<CollectResu
           source: info.statusText.includes('追加') ? 'extra-publicity' : 'project-publicity',
           verifiedByPublicityList: verified,
         });
+      } else if (info.category === 'applying') {
+        // 学时申请中：平台没有公示名单，也还没计入已发学时，按项目有效学时补进在途
+        pendingItems.push({
+          title: info.title,
+          module: info.module,
+          hours: info.hours,
+          status: info.statusText,
+          source: 'credit-apply',
+          verifiedByPublicityList: false,
+        });
       } else if (info.category === 'enrolled-open') {
         const endAt = parsePlatformTime((detail as { et?: string } | undefined)?.et);
         if (endAt && endAt.getTime() < now.getTime()) continue;

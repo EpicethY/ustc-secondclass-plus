@@ -148,7 +148,7 @@ export function buildSummary(input: BuildSummaryInput): CreditSummary {
     const ownEnrolled = enrolledItems.filter((i) => i.module === code);
     const pending = roundHours(ownPending.reduce((s, i) => s + i.hours, 0));
     const enrolledOpen = roundHours(ownEnrolled.reduce((s, i) => s + i.hours, 0));
-    // 「总」= 从第一学年到当前学年已发放 + 公示中；不含「已报名但未结束」
+    // 「总」= 从第一学年到当前学年已发放 + 在途（公示中 / 学时申请中）；不含「已报名但未结束」
     const base = totalMode === 'active' ? approvedThisYear : approvedAllYears;
     const extras = input.extras?.[code];
     return {
@@ -200,7 +200,7 @@ const fmt = (n: number): string => {
  * 单模块展示行，形如：
  * `德：本学年 10（+3）| 已报名但未结束 2 | 总 13`
  *
- * 「总」= 从第一学年到当前学年已发放 + 公示中（不含已报名但未结束），
+ * 「总」= 从第一学年到当前学年已发放 + 在途（公示中 / 学时申请中，不含已报名但未结束），
  * 所以这里不再在总后面重复 `（+x）`——公示部分已经含在里面了。
  */
 export function formatModuleLine(module: ModuleSummary): string {
@@ -213,7 +213,7 @@ export function formatModuleLine(module: ModuleSummary): string {
 
 export function formatTotalLine(summary: CreditSummary): string {
   const { totals } = summary;
-  const pending = totals.pending > 0 ? `（其中公示中 ${fmt(totals.pending)}）` : '';
+  const pending = totals.pending > 0 ? `（其中在途 ${fmt(totals.pending)}）` : '';
   return `总学时：${fmt(totals.total)}${pending}（已发放 ${fmt(
     totals.approvedAllYears,
   )}，本学年 ${fmt(totals.approvedThisYear)}）`;

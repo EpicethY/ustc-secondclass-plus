@@ -23,14 +23,16 @@ import { encryptPassword, extractHiddenValue } from '../src/auth/cas.ts';
 import { buildSummary } from '../src/model/credits.ts';
 import { toApiPayload, toDataPayload } from '../src/api/server.ts';
 
-test('项目状态归类：30/31 是公示中，26/28 是报名未结束，40 是已完成', () => {
+test('项目状态归类：30/31 是公示中，33 是学时申请中，26/28 是报名未结束，34/40 已发放', () => {
   assert.equal(categorizeItemStatus(30), 'pending');
   assert.equal(categorizeItemStatus(31), 'pending');
+  assert.equal(categorizeItemStatus(33), 'applying', '33 学时申请中还没计入已发学时');
   assert.equal(categorizeItemStatus(26), 'enrolled-open');
   assert.equal(categorizeItemStatus(28), 'enrolled-open');
   assert.equal(categorizeItemStatus(40), 'effective');
-  assert.equal(categorizeItemStatus(34), 'effective');
+  assert.equal(categorizeItemStatus(34), 'effective', '34 学时审核通过已在平台数字里');
   assert.equal(categorizeItemStatus(-3), 'finished');
+  assert.equal(categorizeItemStatus('33'), 'applying');
   assert.equal(categorizeItemStatus('30'), 'pending');
   assert.equal(categorizeItemStatus(null), 'unknown');
 });
@@ -57,6 +59,21 @@ test('classifyRegistration：公示中项目按 validHour 计', () => {
   assert.equal(info.module, 'm');
   assert.equal(info.hours, 2.5);
   assert.equal(info.statusText, '学时公示中');
+});
+
+test('classifyRegistration：学时申请中（33）按 validHour 计、不查公示名单', () => {
+  const reg: RegistrationRow = { itemId: 'i3', itemHours: 3 };
+  const detail: ItemDetail = {
+    itemName: '滨湖国家公园劳育课程',
+    module: 'l',
+    itemStatus: 33,
+    validHour: 3,
+    et: '2026-12-06 12:00:00',
+  };
+  const info = classifyRegistration(reg, detail, new Date('2026-12-11T05:00:00Z'));
+  assert.equal(info.category, 'applying');
+  assert.equal(info.hours, 3);
+  assert.equal(info.statusText, '学时申请中');
 });
 
 test('classifyRegistration：缺 validHour 时回退到报名学时', () => {

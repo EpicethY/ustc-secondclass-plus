@@ -59,10 +59,15 @@ const ITEM_STATUS_TEXT = {
     35: '学时驳回',
     40: '结项',
 };
-/** 学时已生效（已计入官方学时）。 */
-const ITEM_STATUS_EFFECTIVE = new Set([32, 33, 34, 40]);
+/** 学时已计入官方学时（平台上已发放）。34 学时审核通过也已经在平台数字里。 */
+const ITEM_STATUS_EFFECTIVE = new Set([32, 34, 40]);
 /** 公示中 / 追加学时公示：学时在途，显示为 (+x)。 */
 const ITEM_STATUS_PENDING = new Set([30, 31]);
+/**
+ * 学时申请中：项目已结束、学时还在走申请流程。
+ * 平台这个阶段**没有**学时公示名单，也还没计入已发学时，所以要按项目有效学时补进在途。
+ */
+const ITEM_STATUS_APPLYING = new Set([33]);
 /** 已报名、项目尚未结束：显示为「已报名但未结束」。 */
 const ITEM_STATUS_ENROLLED_OPEN = new Set([26, 28]);
 /** 项目已结束（含异常），不再产生新学时。 */
@@ -74,6 +79,8 @@ function categorizeItemStatus(status) {
         return 'unknown';
     if (ITEM_STATUS_PENDING.has(code))
         return 'pending';
+    if (ITEM_STATUS_APPLYING.has(code))
+        return 'applying';
     if (ITEM_STATUS_ENROLLED_OPEN.has(code))
         return 'enrolled-open';
     if (ITEM_STATUS_EFFECTIVE.has(code))
@@ -161,7 +168,7 @@ function buildSummary(input) {
         const ownEnrolled = enrolledItems.filter((i) => i.module === code);
         const pending = roundHours(ownPending.reduce((s, i) => s + i.hours, 0));
         const enrolledOpen = roundHours(ownEnrolled.reduce((s, i) => s + i.hours, 0));
-        // 「总」= 从第一学年到当前学年已发放 + 公示中；不含「已报名但未结束」
+        // 「总」= 从第一学年到当前学年已发放 + 在途（公示中 / 学时申请中）；不含「已报名但未结束」
         const base = totalMode === 'active' ? approvedThisYear : approvedAllYears;
         const extras = input.extras?.[code];
         return {
@@ -206,7 +213,7 @@ const fmt = (n) => {
  * 单模块展示行，形如：
  * `德：本学年 10（+3）| 已报名但未结束 2 | 总 13`
  *
- * 「总」= 从第一学年到当前学年已发放 + 公示中（不含已报名但未结束），
+ * 「总」= 从第一学年到当前学年已发放 + 在途（公示中 / 学时申请中，不含已报名但未结束），
  * 所以这里不再在总后面重复 `（+x）`——公示部分已经含在里面了。
  */
 function formatModuleLine(module) {
@@ -216,7 +223,7 @@ function formatModuleLine(module) {
 }
 function formatTotalLine(summary) {
     const { totals } = summary;
-    const pending = totals.pending > 0 ? `（其中公示中 ${fmt(totals.pending)}）` : '';
+    const pending = totals.pending > 0 ? `（其中在途 ${fmt(totals.pending)}）` : '';
     return `总学时：${fmt(totals.total)}${pending}（已发放 ${fmt(totals.approvedAllYears)}，本学年 ${fmt(totals.approvedThisYear)}）`;
 }
 /** 整块文本，可直接贴到状态栏 / 聊天窗口 / 小程序卡片。 */
@@ -566,6 +573,17 @@ async function collect(options = {}) {
                     status: info.statusText,
                     source: info.statusText.includes('追加') ? 'extra-publicity' : 'project-publicity',
                     verifiedByPublicityList: verified,
+                });
+            }
+            else if (info.category === 'applying') {
+                // 学时申请中：平台没有公示名单，也还没计入已发学时，按项目有效学时补进在途
+                pendingItems.push({
+                    title: info.title,
+                    module: info.module,
+                    hours: info.hours,
+                    status: info.statusText,
+                    source: 'credit-apply',
+                    verifiedByPublicityList: false,
                 });
             }
             else if (info.category === 'enrolled-open') {
