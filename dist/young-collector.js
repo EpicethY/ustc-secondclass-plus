@@ -221,10 +221,16 @@ function formatModuleLine(module) {
     const extras = (module.extras ?? []).map((e) => ` | ${e.text}`).join('');
     return `${module.name}：本学年 ${fmt(module.approvedThisYear)}${pending}| 已报名但未结束 ${fmt(module.enrolledOpen)} | 总 ${fmt(module.total)}${extras}`;
 }
+/**
+ * 总数行：`总学时：58.5（+11.5）（已发放 58.5，本学年 58.5）`。
+ * 前面的数字只放「已发放」，在途学时放进括号，和分模块行的 `本学年 61（+9）` 一致。
+ */
 function formatTotalLine(summary) {
     const { totals } = summary;
-    const pending = totals.pending > 0 ? `（其中在途 ${fmt(totals.pending)}）` : '';
-    return `总学时：${fmt(totals.total)}${pending}（已发放 ${fmt(totals.approvedAllYears)}，本学年 ${fmt(totals.approvedThisYear)}）`;
+    // total = 基底 + 在途，所以基底直接由 total 反推，兼容 lifetime / active 两种口径
+    const base = roundHours(totals.total - totals.pending);
+    const pending = totals.pending > 0 ? `（+${fmt(totals.pending)}）` : '';
+    return `总学时：${fmt(base)}${pending}（已发放 ${fmt(totals.approvedAllYears)}，本学年 ${fmt(totals.approvedThisYear)}）`;
 }
 /** 整块文本，可直接贴到状态栏 / 聊天窗口 / 小程序卡片。 */
 function formatSummaryText(summary) {
@@ -600,7 +606,8 @@ async function collect(options = {}) {
             }
         }
         if (excluded.length > 0) {
-            warnings.push(`${excluded.length} 个「学时公示中」项目里没有你的公示记录，已不计入：${excluded.slice(0, 3).join('、')}`);
+            warnings.push(`${excluded.length} 个「学时公示中」项目里没有你的公示记录，已不计入：\n` +
+                excluded.map((title) => `  - ${title}`).join('\n'));
         }
         const summary = buildSummary({
             student: { username },

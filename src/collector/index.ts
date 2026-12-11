@@ -283,7 +283,10 @@ export async function collect(options: CollectOptions = {}): Promise<CollectResu
     }
 
     if (excluded.length > 0) {
-      warnings.push(`${excluded.length} 个「学时公示中」项目里没有你的公示记录，已不计入：${excluded.slice(0, 3).join('、')}`);
+      warnings.push(
+        `${excluded.length} 个「学时公示中」项目里没有你的公示记录，已不计入：\n` +
+          excluded.map((title) => `  - ${title}`).join('\n'),
+      );
     }
 
     const summary = buildSummary({

@@ -76,8 +76,15 @@ function printSummary(summary: CreditSummary): void {
   console.log(`学年 ${summary.academicYear}${who ? ' · ' + who : ''}`);
   if (summary.warnings.length > 0) {
     console.log('\n提示：');
-    for (const w of summary.warnings) console.log('  · ' + w);
+    for (const w of summary.warnings) {
+      const [head, ...rest] = w.split('\n');
+      console.log('  · ' + head);
+      // 项目清单按「缩进 + - 项目名」逐行输出，不再挤成一行
+      for (const line of rest) console.log(line);
+    }
   }
+  // 输出结束留一行空行，便于粘回终端时和后续命令分开
+  console.log('');
 }
 
 function waitForShutdown(server: Server, log: Logger): Promise<void> {
@@ -345,8 +352,8 @@ function startProgress(message: string): { done: () => void } {
   return {
     done: () => {
       clearInterval(timer);
-      // 按显示宽度清整行（\x1b[2K 不一定所有终端都开）
-      process.stderr.write(`\r${' '.repeat(widest + 1)}\r`);
+      // 按显示宽度清整行（\x1b[2K 不一定所有终端都开），随后换行，避免正文接在进度行后面
+      process.stderr.write(`\r${' '.repeat(widest + 1)}\r\n`);
     },
   };
 }

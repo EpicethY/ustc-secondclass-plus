@@ -211,10 +211,16 @@ export function formatModuleLine(module: ModuleSummary): string {
   )} | 总 ${fmt(module.total)}${extras}`;
 }
 
+/**
+ * 总数行：`总学时：58.5（+11.5）（已发放 58.5，本学年 58.5）`。
+ * 前面的数字只放「已发放」，在途学时放进括号，和分模块行的 `本学年 61（+9）` 一致。
+ */
 export function formatTotalLine(summary: CreditSummary): string {
   const { totals } = summary;
-  const pending = totals.pending > 0 ? `（其中在途 ${fmt(totals.pending)}）` : '';
-  return `总学时：${fmt(totals.total)}${pending}（已发放 ${fmt(
+  // total = 基底 + 在途，所以基底直接由 total 反推，兼容 lifetime / active 两种口径
+  const base = roundHours(totals.total - totals.pending);
+  const pending = totals.pending > 0 ? `（+${fmt(totals.pending)}）` : '';
+  return `总学时：${fmt(base)}${pending}（已发放 ${fmt(
     totals.approvedAllYears,
   )}，本学年 ${fmt(totals.approvedThisYear)}）`;
 }

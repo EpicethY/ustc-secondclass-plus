@@ -462,16 +462,14 @@ export class CreditService {
     }
     if (excluded.length > 0) {
       warnings.push(
-        `${excluded.length} 个「学时公示中」项目里没有你的公示记录，已不计入：${excluded
-          .slice(0, 3)
-          .join('、')}${excluded.length > 3 ? ' 等' : ''}`,
+        `${excluded.length} 个「学时公示中」项目里没有你的公示记录，已不计入：\n` +
+          excluded.map((title) => `  - ${title}`).join('\n'),
       );
     }
     if (applyingTitles.length > 0) {
       warnings.push(
-        `${applyingTitles.length} 个项目处于「学时申请中」（平台暂无公示名单），已按项目有效学时计入在途：${applyingTitles
-          .slice(0, 3)
-          .join('、')}${applyingTitles.length > 3 ? ' 等' : ''}`,
+        `${applyingTitles.length} 个项目处于「学时申请中」（平台暂无公示名单），已按项目有效学时计入在途：\n` +
+          applyingTitles.map((title) => `  - ${title}`).join('\n'),
       );
     }
     return { pendingItems, enrolledItems };
