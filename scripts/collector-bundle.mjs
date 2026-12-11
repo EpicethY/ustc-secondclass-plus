@@ -47,7 +47,7 @@ for (const rel of ORDER) {
   parts.push(`/* ---- ${rel} ---- */\n${code}`);
 }
 
-const banner = `/*! SecondClass+ WebView collector v0.2.0
+const banner = `/*! SecondClass+ WebView collector v0.2.1
  *  注入已登录的青春科大页面后使用：
  *    await window.SecondClassPlus.collectJson()
  *  不含密码逻辑：身份来自页面 token 的 JWT 载荷。

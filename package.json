@@ -1,6 +1,6 @@
 {
   "name": "secondclass-plus",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "SecondClass+ —— 让青春科大二课学时「看得全」的后端服务：本学年学时、学时公示中、追加学时、已报名未结束项目，并通过 HTTP API 供其他应用读取。",
   "repository": {
