@@ -195,6 +195,11 @@ async function runTerminalLogin(config: Config, log: Logger): Promise<number> {
         (left === undefined ? '' : `，token 约 ${left} 天后过期`) +
         '。之后直接运行 summary 即可。',
     );
+    if (result.casCookies) {
+      console.log('✔ 阳光跑登录态已准备好（体学时折算会自动带上）');
+    } else {
+      console.log('· 没存到 CAS 会话，阳光跑折算可能算不出来（重登一次或改用 --password）');
+    }
     return 0;
   } catch (error) {
     console.error('✖ 登录失败：' + (error as Error).message);

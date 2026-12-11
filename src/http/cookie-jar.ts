@@ -120,6 +120,22 @@ export class CookieJar {
     return this.cookies.find((c) => c.name === name);
   }
 
+  /**
+   * 导出某个 URL 下会带上的 Cookie（`{name: value}`）。
+   * 登录成功后用它把 CAS 会话存下来，阳光跑抓取就能复用，不必再要密码。
+   */
+  toRecord(url: string): Record<string, string> {
+    const header = this.header(url);
+    if (!header) return {};
+    const out: Record<string, string> = {};
+    for (const pair of header.split(';')) {
+      const eq = pair.indexOf('=');
+      if (eq <= 0) continue;
+      out[pair.slice(0, eq).trim()] = pair.slice(eq + 1).trim();
+    }
+    return out;
+  }
+
   /** 供调试输出，不包含值，避免日志泄漏凭据。 */
   names(): string[] {
     return this.cookies.map((c) => c.name);

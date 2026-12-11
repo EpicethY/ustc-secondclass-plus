@@ -38,7 +38,7 @@
     "smoke:setup": "node scripts/smoke-setup.mjs",
     "smoke:browser": "node scripts/smoke-browser-login.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.collector.json --noEmit",
-    "test": "node --test test/credits.test.ts test/platform.test.ts test/collector.test.ts test/setup.test.ts test/token.test.ts test/progress.test.ts test/sunrun.test.ts test/state-dir.test.ts",
+    "test": "node --test test/credits.test.ts test/platform.test.ts test/collector.test.ts test/setup.test.ts test/token.test.ts test/progress.test.ts test/sunrun.test.ts test/state-dir.test.ts test/cookie-jar.test.ts",
     "sunrun": "node src/cli.ts sunrun",
     "build:exe:full": "bun build --compile src/cli.ts --outfile dist/secondclass-plus-full.exe"
   },

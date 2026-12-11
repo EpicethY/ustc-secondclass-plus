@@ -19,6 +19,8 @@ import { readLine } from '../term.ts';
 export interface TerminalLoginResult {
   username: string;
   expiresAt?: number;
+  /** 保存下来的 CAS 会话 Cookie 个数（阳光跑抓取靠它） */
+  casCookies?: number;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -149,7 +151,7 @@ async function promptPosix(): Promise<{ username: string; password: string }> {
   return { username, password };
 }
 
-/** 交互式登录：终端输入 → CAS → 只保存 token。 */
+/** 交互式登录：终端输入 → CAS → 保存 token 与 CAS 会话 Cookie（不保存密码）。 */
 export async function loginWithTerminal(config: Config, log: Logger): Promise<TerminalLoginResult> {
   const { username, password } = process.platform === 'win32' ? await promptWindows() : await promptPosix();
   if (!username || !password) throw new Error('学号和密码都不能为空');
@@ -159,15 +161,27 @@ export async function loginWithTerminal(config: Config, log: Logger): Promise<Te
     auth: { mode: 'password', username, password },
     authSource: 'env',
   };
-  const session = await new SessionManager({ config: loginConfig, log, useCache: false }).refresh();
+  const manager = new SessionManager({ config: loginConfig, log, useCache: false });
+  const session = await manager.refresh();
   const expiresAt = session.expiresAt;
+
+  // 顺手把统一身份认证的会话 Cookie 存下来：阳光跑抓取靠它做 OAuth，
+  // 这样只有 token、没有密码时也能算阳光跑折算。
+  const casCookies = manager.httpClient.jar.toRecord('https://id.ustc.edu.cn/cas/login');
+  const hasCasSession = Object.keys(casCookies).length > 0;
+
   saveStoredToken({
     token: session.token,
     ...(expiresAt ? { expiresAt } : {}),
     ...(session.userInfo?.username ? { username: session.userInfo.username } : { username }),
+    ...(hasCasSession ? { casCookies } : {}),
     source: 'terminal',
   });
 
   await sleep(50);
-  return { username: session.userInfo?.username ?? username, ...(expiresAt ? { expiresAt } : {}) };
+  return {
+    username: session.userInfo?.username ?? username,
+    ...(expiresAt ? { expiresAt } : {}),
+    ...(hasCasSession ? { casCookies: Object.keys(casCookies).length } : {}),
+  };
 }

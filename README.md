@@ -165,6 +165,29 @@ npm run build:exe:full    # → dist/secondclass-plus-full.exe
   （macOS 用 `bun-darwin-arm64` / `bun-darwin-x64`）；
 - 只用 Node 的用户什么都不用改，原来的 `npm run …` 照旧。
 
+### 给 exe 签名（Windows）
+
+未签名的 exe 会被 Windows 和安全软件当成「未知程序」拦一下。仓库里有 `scripts/sign-exe.ps1`：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\sign-exe.ps1          # 签名
+powershell -ExecutionPolicy Bypass -File scripts\sign-exe.ps1 -Trust   # 顺带信任这张自签名证书
+```
+
+| 证书来源 | 怎么给 |
+| --- | --- |
+| 买来的代码签名证书 | `SIGN_PFX` + `SIGN_PFX_PASSWORD`（推荐：SmartScreen 不再拦） |
+| 本机证书库已有的 | `SIGN_SHA1=<指纹>` |
+| 都没有（默认） | 现场生成一张自签名证书，**只对自己这台机器有效** |
+
+说明：
+
+- **自签名的作用有限**：它能让「未知发布者」变成你自己的名字，但 Windows 仍会弹 SmartScreen
+  （没有信誉积累）。想彻底不拦，需要买 OV/EV 代码签名证书；
+- `-Trust` 把证书导入**当前用户**的「受信任的根证书颁发机构」，之后签名状态才是 `Valid`；
+  换一台机器就要重新导入；用 `-Untrust <指纹>` 可以撤掉；
+- 签名后 exe 的 SHA256 会变（这正是「已签名」的证据），发布前记得重新上传。
+
 ## 配置项（.env）
 
 | 变量 | 必填 | 说明 |
@@ -529,6 +552,8 @@ src/
     server.ts       node:http 路由，零第三方依赖
   setup/
     browser-login.ts  用本机 Edge/Chrome 登录并取回 token（CDP，零第三方依赖）
+    terminal-login.ts 终端输入学号密码登录（exe 默认方式，只存 token）
+    state-dir.ts      状态目录定位与回退（~/.secondclass 等）
     token-store.ts    token 本地存储与过期判定
     credentials.ts    账号密码兜底存储
     page.ts           本机表单页（--password 模式）
@@ -540,6 +565,8 @@ scripts/
   smoke-collector.mjs   在 Node 里模拟 WebView 跑一遍注入脚本
   smoke-browser-login.mjs  验证「浏览器 → CDP → 取 token」链路（不需要账号）
   smoke-setup.mjs       验证本机表单配置流程
+  publish-gitlab.mjs    把 exe 传到 GitLab Package Registry（无 CI 时手动发布）
+  sign-exe.ps1          给 exe 做 Authenticode 签名（自签名或 .pfx）
 test/
   credits.test.ts     展示格式与合计口径
   platform.test.ts    状态归类、时间解析、CAS 密码加密
@@ -562,6 +589,38 @@ npm run smoke:setup      # 自检本机表单配置流程（会真登录一次�
 
 项目没有任何第三方**运行时**依赖（只用 Node 内置模块，需要 Node.js ≥ 22.18），devDependencies 只有 `typescript`
 和 `@types/node`，方便别人 fork 后直接改。
+
+### 把 exe 补传到 GitLab（无 CI 时手动发布）
+
+GitHub 那边推 tag 会自动出包并附到 Release；GitLab（`git.ustc.edu.cn`）没有 CI，用脚本手动传：
+
+```powershell
+$env:GITLAB_TOKEN = "<Personal Access Token，需要 api 权限>"
+node scripts/publish-gitlab.mjs --version 0.3.0-preview
+```
+
+它会把 `dist/secondclass-plus.exe` 传到项目的 **Package Registry**，并尝试把下载链接挂到
+同名 Release（`v0.3.0-preview`）。常用选项：
+
+| 选项 | 作用 |
+| --- | --- |
+| `--no-link` | 只上传，不改 Release |
+| `--no-upload` | 跳过上传，只把已有包的链接挂到 Release |
+| `--tag <tag>` | 指定 Release tag，默认 `v<version>` |
+| `--file <path>` | 换文件上传，可重复 |
+| `--base <url>` | 换 GitLab 地址，默认 `https://git.ustc.edu.cn` |
+
+上传后的下载地址形如
+`https://git.ustc.edu.cn/api/v4/projects/<项目 id>/packages/generic/secondclass-plus/<版本>/secondclass-plus.exe`，
+也可以在 GitLab 页面 **Deploy → Package Registry** 里直接下载。
+
+等价的 `curl`（注意项目路径里的 `/` 要写成 `%2F`）：
+
+```powershell
+curl.exe --header "PRIVATE-TOKEN: $env:GITLAB_TOKEN" `
+  --upload-file "dist\secondclass-plus.exe" `
+  "https://git.ustc.edu.cn/api/v4/projects/epicethy%2Fsecondclass-plus/packages/generic/secondclass-plus/0.3.0-preview/secondclass-plus.exe"
+```
 
 ## 规划
 
