@@ -1,4 +1,4 @@
-/*! SecondClass+ WebView collector v0.2.1
+/*! SecondClass+ WebView collector v0.3.0
  *  注入已登录的青春科大页面后使用：
  *    await window.SecondClassPlus.collectJson()
  *  不含密码逻辑：身份来自页面 token 的 JWT 载荷。
@@ -664,7 +664,7 @@ async function collectWithCallback(callbackId, options = {}) {
         }
     }
 }
-const version = '0.2.1';
+const version = '0.3.0';
 const api = { version, collect, collectJson, collectWithCallback, findTokenFromStorage };
 host().SecondClassPlus = api;
 })();

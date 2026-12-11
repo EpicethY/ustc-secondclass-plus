@@ -33,7 +33,7 @@ import type { SummaryProvider } from '../demo.ts';
 import { saveStoredToken } from '../setup/token-store.ts';
 import { renderSetupPage } from '../setup/page.ts';
 
-export const VERSION = '0.2.1';
+export const VERSION = '0.3.0';
 
 export interface ServerDeps {
   config: Config;

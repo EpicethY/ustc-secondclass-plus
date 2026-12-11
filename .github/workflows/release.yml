@@ -49,6 +49,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ matrix.out }}
+          name: SecondClass+ ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
