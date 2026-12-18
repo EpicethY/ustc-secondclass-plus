@@ -48,37 +48,32 @@
 
 **不需要安装 Node**：下载 `secondclass-plus.exe`，双击打开即可。
 
-它只做两件事——**登录**和**看学时**：
+**双击后是全自动的**，没有任何菜单：
 
 1. 从 [Releases](https://github.com/EpicethY/ustc-secondclass-plus/releases) 下载
    `secondclass-plus.exe`（Windows x64，约 110 MB，单文件无依赖）；
-2. **双击**它 → 选 `1` 登录：会打开一个**本机页面**（`127.0.0.1`），在里面填学号密码；
-   服务端拿去登一次统一身份认证，**只保存 token，不保存密码**；
-3. 回到菜单选 `2` 查看学时。
-
-```
-SecondClass+ 0.2.1
-  1) 登录（终端输入学号密码，只保存 token）
-  2) 查看学时
-  q) 退出
-```
+2. 双击后它会**先尝试拉取学时和阳光跑**；
+3. 如果还没登录（或 token / 阳光跑登录态过期），才会让你**输入一次学号与密码**
+   （密码显示 `*`，只保存 token，不保存密码）；
+4. 成功后直接显示学时，**按任意键退出**。
 
 输出长这样：
 
 ```
 德：本学年 4（+0）| 已报名但未结束 0 | 总 22
 智：本学年 5（+1）| 已报名但未结束 1 | 总 23.5
-体：本学年 3（+1）| 已报名但未结束 0 | 总 22
+体：本学年 3（+1）| 已报名但未结束 0 | 总 22 | 阳光跑折算 4学时+0.1km
 美：本学年 2（+1.5）| 已报名但未结束 0 | 总 21.5
 劳：本学年 0（+6）| 已报名但未结束 0 | 总 24
 总学时：103.5（+9.5）（已发放 103.5，本学年 14）
 ```
 
-也可以在命令行里用（同一份 exe，同样只有两个命令）：
+也可以在命令行里用：
 
 ```powershell
-secondclass-plus.exe login     # 终端输入学号密码（只保存 token，不存密码）
-secondclass-plus.exe summary   # 看学时
+secondclass-plus.exe           # 自动：拉取 →（必要时登录）→ 显示 → 按任意键退出
+secondclass-plus.exe login     # 只登录（终端输入学号密码，密码显示 *，只保存 token）
+secondclass-plus.exe summary   # 只打印学时（不自动登录）
 ```
 
 > 编译版只提供**终端登录**。浏览器自动登录（临时配置拉起 Edge 再通过 CDP 读 token）在个别
@@ -135,7 +130,8 @@ npm run login -- --password   # 打开本机表单页，填学号密码；只保
 
 ## 不装 Node 也能用（单文件可执行程序）
 
-`secondclass-plus.exe` 是**最小版**，只包含 `login` 和 `summary` 两个命令，双击即可用：
+`secondclass-plus.exe` 是**最小版**：双击时自动拉取学时（缺登录态才问一次学号密码），
+也可以显式用 `login` / `summary`：
 
 ```bash
 npm install -g bun        # 只有构建时需要 Bun，一次性

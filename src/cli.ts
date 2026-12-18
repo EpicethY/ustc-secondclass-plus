@@ -27,7 +27,7 @@ import { ensureStateDir } from './setup/state-dir.ts';
 import { BrowserLoginError, loginWithBrowser } from './setup/browser-login.ts';
 import { loginWithTerminal } from './setup/terminal-login.ts';
 import { convertSunrun, formatSunrunExtra, parseSunrunRecords } from './sunrun/convert.ts';
-import { exchangeSunrunCode, fetchSunrun, SunrunError, SUNRUN_AUTHORIZE_URL } from './sunrun/client.ts';
+import { exchangeSunrunCode, fetchSunrun, hasSunrunCredentials, SunrunError, SUNRUN_AUTHORIZE_URL } from './sunrun/client.ts';
 
 interface Flags {
   json: boolean;
@@ -74,7 +74,7 @@ function printJson(summary: CreditSummary, flags: Flags): void {
   console.log(JSON.stringify(flags.data ? summary : toApiPayload(summary), null, 2));
 }
 
-function printSummary(summary: CreditSummary): void {
+export function printSummary(summary: CreditSummary): void {
   console.log(formatSummaryText(summary));
   console.log('—'.repeat(30));
   const who = [summary.student.realname, summary.student.username].filter(Boolean).join(' ');
@@ -182,6 +182,69 @@ export async function runQuick(command: 'login' | 'summary'): Promise<number> {
 export async function runQuickTerminalLogin(): Promise<number> {
   const config = loadConfig({ requireAuth: false });
   return runTerminalLogin(config, createLogger(config.logLevel));
+}
+
+/**
+ * 双击 exe 的自动流程（前端不需要任何菜单）：
+ *   1) 直接尝试拉取「学时 + 阳光跑」；
+ *   2) 任一项不成功（没登录 / token 过期 / 阳光跑登录态失效）→ 终端里输一次学号密码；
+ *   3) 打印学时。
+ *
+ * 返回退出码；是否暂停等按键由调用方决定。
+ */
+export async function runQuickAutoSummary(): Promise<number> {
+  const fetchOnce = async (refresh: boolean) => {
+    const config = loadConfig({ requireAuth: false });
+    const log = createLogger(config.logLevel);
+    const summary = await new CreditService({ config, log }).getSummary({ refresh });
+    return { config, summary };
+  };
+
+  const progress = startProgress('正在获取学时与阳光跑数据（首次较慢，约 10–30 秒）…');
+  let config = loadConfig({ requireAuth: false });
+  let summary: CreditSummary | undefined;
+  let failure = '';
+  try {
+    const r = await fetchOnce(false);
+    config = r.config;
+    summary = r.summary;
+  } catch (error) {
+    failure = (error as Error).message;
+  }
+
+  // 阳光跑没登录态、或抓取时报了「登录态失效」，都算需要登录
+  const sunrunNeedsLogin = (s: CreditSummary): boolean => {
+    if (!config.sunrunAuto || config.sunrunRunsFile) return false;
+    if (!hasSunrunCredentials(config)) return true;
+    return s.warnings.some((w) => w.startsWith('阳光跑自动抓取失败'));
+  };
+
+  if (!summary || sunrunNeedsLogin(summary)) {
+    progress.done();
+    console.log(failure ? `· 这次没拉到数据：${failure}` : '· 阳光跑还缺登录态，或者有效期已过。');
+    console.log('需要先登录一次（学号密码只用于登录，不会保存）。\n');
+    try {
+      const result = await loginWithTerminal(config, createLogger(config.logLevel));
+      console.log(`✔ 登录成功（${result.username}）`);
+      if (!result.casCookies) console.log('· 没存到 CAS 会话，阳光跑折算这次可能仍然缺失。');
+    } catch (error) {
+      console.error('✖ 登录失败：' + (error as Error).message);
+      return 1;
+    }
+    try {
+      const r = await fetchOnce(true);
+      config = r.config;
+      summary = r.summary;
+    } catch (error) {
+      console.error('✖ 获取学时失败：' + (error as Error).message);
+      return 1;
+    }
+  } else {
+    progress.done();
+  }
+
+  printSummary(summary);
+  return 0;
 }
 
 /** 终端登录（默认的 login 方式）。 */

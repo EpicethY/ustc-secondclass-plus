@@ -1,20 +1,25 @@
 /**
  * 面向「双击就用」的最小入口。
  *
- * 只提供两件事：`login`（登录一次）和 `summary`（看学时）。
- * 想用 serve / sunrun / probe 等完整命令，请用源码版（`node src/cli.ts …`）。
+ * 双击（或不带参数）时的行为是**全自动**的：
+ *   先尝试拉取学时 + 阳光跑 → 缺登录态就只问一次学号密码 → 显示学时 → 按任意键退出。
+ * 没有 1/2/q 菜单，也没有多余的选择。
+ *
+ * 显式命令 `login` / `summary` 保留给脚本调用；想用 serve / sunrun / probe 等
+ * 完整命令，请用源码版（`node src/cli.ts …`）。
  */
 import { ensureStateDir } from './setup/state-dir.ts';
-import { readLine } from './term.ts';
+import { waitAnyKey } from './term.ts';
 import { VERSION } from './api/server.ts';
-import { runQuick, runQuickTerminalLogin } from './cli.ts';
+import { runQuick, runQuickAutoSummary, runQuickTerminalLogin } from './cli.ts';
 
 const USAGE = `SecondClass+ ${VERSION}
 
-用法：secondclass-plus <命令>
+用法：secondclass-plus [命令]
 
-  login     在终端输入学号密码（密码不回显），登录后只保存 token
-  summary   查看学时（默认）
+  不带参数   自动获取学时（缺登录态时会让你输入一次学号密码），按任意键退出
+  login      在终端输入学号密码（密码显示 *），只保存 token
+  summary    只打印学时（不自动登录）
 
 这个版本只包含 login 和 summary；本地服务等完整功能请用源码版。`;
 
@@ -33,7 +38,7 @@ async function main(): Promise<number> {
   }
   if (command === 'summary') return runQuick('summary');
   if (command === undefined) {
-    if (process.stdin.isTTY || process.env.SECONDCLASS_MENU === '1') return interactiveMenu();
+    if (process.stdin.isTTY || process.env.SECONDCLASS_MENU === '1') return autoFlow();
     console.log(USAGE);
     return 0;
   }
@@ -42,29 +47,17 @@ async function main(): Promise<number> {
   return 0;
 }
 
-/** 双击 exe 时的极简菜单。 */
-async function interactiveMenu(): Promise<number> {
-  // 不用 node:readline：Bun 在 Windows 控制台会 setRawMode EPERM
-  for (;;) {
-    console.log(`\nSecondClass+ ${VERSION}`);
-    console.log('  1) 登录（终端输入学号密码，只保存 token）');
-    console.log('  2) 查看学时');
-    console.log('  q) 退出');
-    const answer = (await readLine('\n请选择：')).trim().toLowerCase();
-
-    if (answer === 'q' || answer === 'quit') return 0;
-    if (answer !== '1' && answer !== '2') {
-      console.log('请输入 1、2 或 q。');
-      continue;
-    }
-
-    try {
-      await (answer === '1' ? runQuickTerminalLogin() : runQuick('summary'));
-    } catch (error) {
-      console.error('✖ ' + (error instanceof Error ? error.message : String(error)));
-    }
-    await readLine('\n按回车回到菜单…');
+/** 双击 exe 的自动流程：拉取 → 必要时登录 → 显示 → 按任意键退出。 */
+async function autoFlow(): Promise<number> {
+  let code = 0;
+  try {
+    code = await runQuickAutoSummary();
+  } catch (error) {
+    console.error('✖ ' + (error instanceof Error ? error.message : String(error)));
+    code = 1;
   }
+  await waitAnyKey('按任意键退出…');
+  return code;
 }
 
 main()

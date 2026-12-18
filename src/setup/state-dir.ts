@@ -10,7 +10,7 @@
  *
  * 兼容旧版本：如果当前目录还有 `.secondclass/xxx` 且目标位置没有，会自动复制过去。
  */
-import { chmodSync, copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -31,16 +31,26 @@ function candidates(): string[] {
   return [...new Set(list)];
 }
 
+/** 目录是否真的能写：mkdir 成功不代表可写（已存在但被 ACL 拒绝时也会“成功”）。 */
+function writable(dir: string): boolean {
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const probe = join(dir, `.write-test-${process.pid}`);
+    writeFileSync(probe, 'ok');
+    rmSync(probe, { force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 当前实际可用的状态目录（第一次调用时探测，之后缓存）。 */
 export function stateDir(): string {
   if (resolvedDir) return resolvedDir;
   for (const dir of candidates()) {
-    try {
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (writable(dir)) {
       resolvedDir = dir;
       return dir;
-    } catch {
-      /* 换下一个 */
     }
   }
   // 全部失败：返回默认值，后续读写会各自报错，前端会给出提示

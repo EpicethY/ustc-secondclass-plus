@@ -63,3 +63,26 @@ export function readLine(prompt: string): Promise<string> {
     process.stdin.resume();
   });
 }
+
+/**
+ * 等用户「按任意键」。
+ *
+ * 不用 readLine（那要回车）：Windows 上借 PowerShell 的 [Console]::ReadKey（Bun 无法进 raw mode），
+ * 其它平台退回读一行。非交互环境（管道 / CI）直接返回，避免卡住。
+ */
+export async function waitAnyKey(prompt = '按任意键退出…'): Promise<void> {
+  if (!process.stdin.isTTY) return;
+  if (process.platform !== 'win32') {
+    await readLine(prompt);
+    return;
+  }
+  const { spawn } = await import('node:child_process');
+  const text = prompt.replace(/'/g, "''");
+  const script = `[Console]::Error.Write('${text}'); $null = [Console]::ReadKey($true)`;
+  await new Promise<void>((resolve) => {
+    const child = spawn('powershell.exe', ['-NoProfile', '-Command', script], { stdio: 'inherit' });
+    const done = () => resolve();
+    child.once('exit', done);
+    child.once('error', done);
+  });
+}
